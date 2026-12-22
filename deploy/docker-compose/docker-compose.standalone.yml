@@ -1,0 +1,45 @@
+# ==============================================================================
+# XingShu Registry 轻量级独立单节点模式（零 Redis / 可选零 PostgreSQL 纯内存运行）
+# 启动命令：
+#   cp .env.example .env
+#   docker compose -f docker-compose.standalone.yml up -d --build
+# ==============================================================================
+
+services:
+  dwl-registry:
+    build:
+      context: ../..
+      dockerfile: server/Dockerfile
+    image: xingshu-registry:1.0.0
+    container_name: xingshu-registry-standalone
+    restart: unless-stopped
+    ports:
+      - "${XINGSHU_HTTP_PORT:-9008}:9008"
+      - "${XINGSHU_GRPC_PORT:-9009}:9009"
+    environment:
+      DWL_REGISTRY_CLUSTER_MODE: "STANDALONE"
+      DWL_REGISTRY_CLUSTER_SYNC: "false"
+      DWL_REGISTRY_PQC_MODE: "${DWL_REGISTRY_PQC_MODE:-DUAL_TRACK}"
+      DWL_REGISTRY_NODE_ID: "${DWL_REGISTRY_NODE_ID:-standalone-node-1}"
+      DWL_REGISTRY_ADVERTISE_HOST: "${DWL_REGISTRY_ADVERTISE_HOST:-127.0.0.1}"
+      DWL_REGISTRY_ADVERTISE_HTTP_PORT: "${XINGSHU_HTTP_PORT:-9008}"
+      DWL_REGISTRY_ADVERTISE_GRPC_PORT: "${XINGSHU_GRPC_PORT:-9009}"
+      DWL_REGISTRY_DB_URL: "${DWL_REGISTRY_DB_URL:-}"
+      DWL_REGISTRY_DB_USERNAME: "${DWL_REGISTRY_DB_USERNAME:-postgres}"
+      DWL_REGISTRY_DB_PASSWORD: "${DWL_REGISTRY_DB_PASSWORD:-}"
+      DWL_REGISTRY_CLIENT_TOKEN: "${DWL_REGISTRY_CLIENT_TOKEN:-}"
+      DWL_REGISTRY_ADMIN_USER: "${DWL_REGISTRY_ADMIN_USER:-dwladmin}"
+      DWL_REGISTRY_ADMIN_PASSWORD: "${DWL_REGISTRY_ADMIN_PASSWORD:?Please set DWL_REGISTRY_ADMIN_PASSWORD}"
+      DWL_REGISTRY_ADMIN_SECRET: "${DWL_REGISTRY_ADMIN_SECRET:?Please set 32+ byte DWL_REGISTRY_ADMIN_SECRET}"
+
+  xingshu-console:
+    build:
+      context: ../../console
+      dockerfile: Dockerfile
+    image: xingshu-registry-console:1.0.0
+    container_name: xingshu-registry-console
+    restart: unless-stopped
+    depends_on:
+      - dwl-registry
+    ports:
+      - "${XINGSHU_CONSOLE_PORT:-9088}:80"

@@ -1,0 +1,28 @@
+syntax = "proto3";
+
+package dwl.registry.v1;
+
+option java_package = "com.dwl.registry.grpc.proto";
+option java_multiple_files = true;
+
+// DWL Registry 万级高并发双向流 gRPC 服务契约
+// 服务端方法路径：/dwl.registry.v1.RegistryStreamService/Connect
+service RegistryStreamService {
+  // 全双工双向长连接：同时承载实例注册、心跳、按需服务订阅、配置监听与服务端合并推送
+  rpc Connect (stream RegistryEnvelope) returns (stream RegistryEnvelope);
+}
+
+message RegistryEnvelope {
+  string type = 1;            // REGISTER / DEREGISTER / HEARTBEAT / SUBSCRIBE / UNSUBSCRIBE / CONFIG_WATCH / PUSH_SERVICE / PUSH_CONFIG / ACK / ERROR
+  string request_id = 2;
+  string namespace_id = 3;
+  string group_name = 4;
+  string service_name = 5;
+  repeated string service_names = 6;
+  repeated string data_ids = 7;
+  string data_id = 8;
+  string md5 = 9;
+  int64 revision = 10;
+  string message = 11;
+  bytes payload_json = 12;    // UTF-8 JSON/Protobuf 预序列化负载（零拷贝多订阅者复用）
+}

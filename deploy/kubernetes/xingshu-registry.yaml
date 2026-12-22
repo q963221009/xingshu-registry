@@ -1,0 +1,241 @@
+# ==============================================================================
+# XingShu Registry — Kubernetes 3-Node HA Cluster Manifest
+# Includes: 3x Server (HTTP:9008 + gRPC:9009) + PDB(minAvailable=2) + Headless + 2x Console
+# Prerequisite: Create Secret `xingshu-registry-secret` (see xingshu-registry-secret.example.yaml)
+# ==============================================================================
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dwl-registry
+  namespace: xingshu
+  labels:
+    app: dwl-registry
+    tier: registry-core
+spec:
+  replicas: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: dwl-registry
+  template:
+    metadata:
+      labels:
+        app: dwl-registry
+        tier: registry-core
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/path: "/actuator/prometheus"
+        prometheus.io/port: "9008"
+    spec:
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: dwl-registry
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app: dwl-registry
+                topologyKey: kubernetes.io/hostname
+      containers:
+        - name: dwl-registry
+          # Replace with your own container registry image built from server/Dockerfile
+          image: ghcr.io/<your-org>/xingshu-registry:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 9008
+              protocol: TCP
+            - name: grpc
+              containerPort: 9009
+              protocol: TCP
+          env:
+            - name: JAVA_OPTS
+              value: "-Xms256m -Xmx512m -XX:MaxDirectMemorySize=256m -XX:+UseCompactObjectHeaders -XX:+UseG1GC -XX:MaxGCPauseMillis=100 --enable-native-access=ALL-UNNAMED"
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: DWL_REGISTRY_GRPC_ENABLED
+              value: "true"
+            - name: DWL_REGISTRY_GRPC_PORT
+              value: "9009"
+            - name: DWL_REGISTRY_CLUSTER_SYNC
+              value: "true"
+            - name: DWL_REGISTRY_CLUSTER_MODE
+              value: "AUTO"
+            - name: DWL_REGISTRY_PQC_MODE
+              value: "STRICT_PQC_ONLY"
+            - name: DWL_REGISTRY_AUTO_INIT_SCHEMA
+              value: "true"
+            - name: DWL_REGISTRY_DB_URL
+              valueFrom:
+                secretKeyRef:
+                  name: xingshu-registry-secret
+                  key: DB_URL
+            - name: DWL_REGISTRY_DB_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: xingshu-registry-secret
+                  key: DB_USERNAME
+            - name: DWL_REGISTRY_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: xingshu-registry-secret
+                  key: DB_PASSWORD
+            - name: DWL_REGISTRY_REDIS_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: xingshu-registry-secret
+                  key: REDIS_HOST
+            - name: DWL_REGISTRY_REDIS_PORT
+              valueFrom:
+                secretKeyRef:
+                  name: xingshu-registry-secret
+                  key: REDIS_PORT
+            - name: DWL_REGISTRY_REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: xingshu-registry-secret
+                  key: REDIS_PASSWORD
+            - name: DWL_REGISTRY_CLIENT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: xingshu-registry-secret
+                  key: CLIENT_TOKEN
+            - name: DWL_REGISTRY_ADMIN_USER
+              valueFrom:
+                secretKeyRef:
+                  name: xingshu-registry-secret
+                  key: ADMIN_USER
+            - name: DWL_REGISTRY_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: xingshu-registry-secret
+                  key: ADMIN_PASSWORD
+            - name: DWL_REGISTRY_ADMIN_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: xingshu-registry-secret
+                  key: ADMIN_SECRET
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 9008
+            initialDelaySeconds: 30
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 9008
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          resources:
+            requests:
+              memory: "384Mi"
+              cpu: "200m"
+            limits:
+              memory: "1Gi"
+              cpu: "1000m"
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: dwl-registry-pdb
+  namespace: xingshu
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: dwl-registry
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dwl-registry
+  namespace: xingshu
+spec:
+  type: ClusterIP
+  selector:
+    app: dwl-registry
+  ports:
+    - name: http
+      port: 9008
+      targetPort: 9008
+    - name: grpc
+      port: 9009
+      targetPort: 9009
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dwl-registry-headless
+  namespace: xingshu
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: false
+  selector:
+    app: dwl-registry
+  ports:
+    - name: http
+      port: 9008
+      targetPort: 9008
+    - name: grpc
+      port: 9009
+      targetPort: 9009
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dwl-registry-console
+  namespace: xingshu
+  labels:
+    app: dwl-registry-console
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: dwl-registry-console
+  template:
+    metadata:
+      labels:
+        app: dwl-registry-console
+    spec:
+      containers:
+        - name: console
+          image: ghcr.io/<your-org>/xingshu-registry-console:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 80
+          resources:
+            requests:
+              memory: "64Mi"
+              cpu: "50m"
+            limits:
+              memory: "256Mi"
+              cpu: "300m"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dwl-registry-console
+  namespace: xingshu
+spec:
+  type: ClusterIP
+  selector:
+    app: dwl-registry-console
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80

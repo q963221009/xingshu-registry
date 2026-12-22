@@ -1,0 +1,86 @@
+# ==============================================================================
+# XingShu Registry 一键全栈部署模板（PostgreSQL 17 + Redis 7 + Server + Console）
+# 使用方式：
+#   cp .env.example .env
+#   docker compose up -d --build
+# 访问控制台：http://localhost:9088
+# ==============================================================================
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: xingshu-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: xingshu_registry
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ChangeMePg2026!}
+    volumes:
+      - xingshu_pg_data:/var/lib/postgresql/data
+      - ../../sql:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d xingshu_registry"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: xingshu-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - xingshu_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  dwl-registry:
+    build:
+      context: ../..
+      dockerfile: server/Dockerfile
+    image: xingshu-registry:1.0.0
+    container_name: xingshu-registry-server
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "${XINGSHU_HTTP_PORT:-9008}:9008"
+      - "${XINGSHU_GRPC_PORT:-9009}:9009"
+    environment:
+      DWL_REGISTRY_CLUSTER_MODE: "AUTO"
+      DWL_REGISTRY_PQC_MODE: "${DWL_REGISTRY_PQC_MODE:-STRICT_PQC_ONLY}"
+      DWL_REGISTRY_AUTO_INIT_SCHEMA: "true"
+      DWL_REGISTRY_NODE_ID: "${DWL_REGISTRY_NODE_ID:-xingshu-node-1}"
+      DWL_REGISTRY_ADVERTISE_HOST: "${DWL_REGISTRY_ADVERTISE_HOST:-dwl-registry}"
+      DWL_REGISTRY_DB_URL: "jdbc:postgresql://postgres:5432/xingshu_registry?currentSchema=dwl_registry"
+      DWL_REGISTRY_DB_USERNAME: "${POSTGRES_USER:-postgres}"
+      DWL_REGISTRY_DB_PASSWORD: "${POSTGRES_PASSWORD:-ChangeMePg2026!}"
+      DWL_REGISTRY_REDIS_HOST: "redis"
+      DWL_REGISTRY_REDIS_PORT: "6379"
+      DWL_REGISTRY_REDIS_PASSWORD: ""
+      DWL_REGISTRY_CLIENT_TOKEN: "${DWL_REGISTRY_CLIENT_TOKEN:?Please set DWL_REGISTRY_CLIENT_TOKEN in .env}"
+      DWL_REGISTRY_ADMIN_USER: "${DWL_REGISTRY_ADMIN_USER:-dwladmin}"
+      DWL_REGISTRY_ADMIN_PASSWORD: "${DWL_REGISTRY_ADMIN_PASSWORD:?Please set DWL_REGISTRY_ADMIN_PASSWORD in .env}"
+      DWL_REGISTRY_ADMIN_SECRET: "${DWL_REGISTRY_ADMIN_SECRET:?Please set 32+ byte DWL_REGISTRY_ADMIN_SECRET in .env}"
+
+  xingshu-console:
+    build:
+      context: ../../console
+      dockerfile: Dockerfile
+    image: xingshu-registry-console:1.0.0
+    container_name: xingshu-registry-console
+    restart: unless-stopped
+    depends_on:
+      - dwl-registry
+    ports:
+      - "${XINGSHU_CONSOLE_PORT:-9088}:80"
+
+volumes:
+  xingshu_pg_data:
+  xingshu_redis_data:

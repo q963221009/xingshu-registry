@@ -1,0 +1,75 @@
+server:
+  port: ${SERVER_PORT:9008}
+  shutdown: graceful
+
+spring:
+  application:
+    name: dwl-registry
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  main:
+    web-application-type: reactive
+  task:
+    scheduling:
+      pool:
+        size: 6
+  datasource:
+    driver-class-name: org.postgresql.Driver
+    url: ${DWL_REGISTRY_DB_URL:jdbc:postgresql://localhost:5432/xingshu_registry?currentSchema=dwl_registry}
+    username: ${DWL_REGISTRY_DB_USERNAME:postgres}
+    password: ${DWL_REGISTRY_DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: ${DWL_REGISTRY_DB_MAX_POOL:16}
+      minimum-idle: 2
+      connection-timeout: 5000
+      initialization-fail-timeout: -1
+  data:
+    redis:
+      host: ${DWL_REGISTRY_REDIS_HOST:localhost}
+      port: ${DWL_REGISTRY_REDIS_PORT:6379}
+      password: ${DWL_REGISTRY_REDIS_PASSWORD:}
+      database: ${DWL_REGISTRY_REDIS_DB:2}
+      timeout: 3000ms
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: always
+
+dwl:
+  registry:
+    node-id: ${DWL_REGISTRY_NODE_ID:${HOSTNAME:}}
+    # 集群模式：AUTO（自动识别单/多节点）| STANDALONE（强制单节点）| CLUSTER（多节点集群）
+    cluster-mode: ${DWL_REGISTRY_CLUSTER_MODE:AUTO}
+    # 抗量子运行策略：DUAL_TRACK（双轨兼容）| STRICT_PQC_ONLY（严格抗量子单轨，拒绝明文控制面请求）
+    pqc-mode: ${DWL_REGISTRY_PQC_MODE:DUAL_TRACK}
+    # 对外广播地址（集群内默认自动取 POD_IP；集群外多机部署可显式配置宿主机 IP 或域名）
+    advertise-host: ${DWL_REGISTRY_ADVERTISE_HOST:}
+    advertise-http-port: ${DWL_REGISTRY_ADVERTISE_HTTP_PORT:${SERVER_PORT:9008}}
+    advertise-grpc-port: ${DWL_REGISTRY_ADVERTISE_GRPC_PORT:${DWL_REGISTRY_GRPC_PORT:9009}}
+    # 真 gRPC HTTP/2 双向流监听端口（支持万级长连接）
+    grpc-enabled: ${DWL_REGISTRY_GRPC_ENABLED:true}
+    grpc-port: ${DWL_REGISTRY_GRPC_PORT:9009}
+    # 数据面独立内网鉴权令牌（K8s Secret 注入，零依赖 dwl-auth）
+    client-token: ${DWL_REGISTRY_CLIENT_TOKEN:}
+    # 独立管控台登录账号密码与 HMAC 签名密钥（完全独立部署，无外部认证依赖）
+    admin-username: ${DWL_REGISTRY_ADMIN_USER:dwladmin}
+    admin-password: ${DWL_REGISTRY_ADMIN_PASSWORD:}
+    admin-jwt-secret: ${DWL_REGISTRY_ADMIN_SECRET:}
+    admin-token-ttl-sec: ${DWL_REGISTRY_ADMIN_TTL_SEC:43200}
+    # 心跳超时阈值（ms）；gRPC 长连接断连则毫秒级即时摘流
+    instance-ttl-ms: ${DWL_REGISTRY_INSTANCE_TTL_MS:30000}
+    # 滚动发版变更合并窗口（ms）
+    push-coalesce-ms: ${DWL_REGISTRY_PUSH_COALESCE_MS:180}
+    # 推空保护阈值（健康实例低于 30% 自动 Fail-Open 返回全量启用实例）
+    default-protect-threshold: ${DWL_REGISTRY_PROTECT_THRESHOLD:0.30}
+    # 多副本 Redis Stream 同步开关
+    cluster-sync-enabled: ${DWL_REGISTRY_CLUSTER_SYNC:true}
+    # 启动自动初始化 dwl_registry Schema
+    auto-init-schema: ${DWL_REGISTRY_AUTO_INIT_SCHEMA:true}

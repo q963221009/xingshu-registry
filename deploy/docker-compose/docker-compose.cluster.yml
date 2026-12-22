@@ -1,0 +1,56 @@
+# ==============================================================================
+# XingShu Registry 集群外 3 节点高可用部署模板（非 K8s 裸机 / 虚拟机环境）
+# 客户端配置示例：
+#   dwl.registry.server-http-addr=http://<HOST>:9008,http://<HOST>:9018,http://<HOST>:9028
+#   dwl.registry.grpc-addrs=<HOST>:9009,<HOST>:9019,<HOST>:9029
+# ==============================================================================
+
+x-registry-common: &registry-common
+  build:
+    context: ../..
+    dockerfile: server/Dockerfile
+  image: xingshu-registry:1.0.0
+  restart: unless-stopped
+  environment: &registry-env
+    DWL_REGISTRY_CLUSTER_MODE: "CLUSTER"
+    DWL_REGISTRY_CLUSTER_SYNC: "true"
+    DWL_REGISTRY_PQC_MODE: "${DWL_REGISTRY_PQC_MODE:-STRICT_PQC_ONLY}"
+    DWL_REGISTRY_ADVERTISE_HOST: "${DWL_REGISTRY_ADVERTISE_HOST:?Please set reachable host IP or domain}"
+    DWL_REGISTRY_DB_URL: "${DWL_REGISTRY_DB_URL:?Please set shared PostgreSQL JDBC URL}"
+    DWL_REGISTRY_DB_USERNAME: "${DWL_REGISTRY_DB_USERNAME:-postgres}"
+    DWL_REGISTRY_DB_PASSWORD: "${DWL_REGISTRY_DB_PASSWORD:?Please set PostgreSQL password}"
+    DWL_REGISTRY_REDIS_HOST: "${DWL_REGISTRY_REDIS_HOST:?Please set shared Redis host}"
+    DWL_REGISTRY_REDIS_PORT: "${DWL_REGISTRY_REDIS_PORT:-6379}"
+    DWL_REGISTRY_REDIS_PASSWORD: "${DWL_REGISTRY_REDIS_PASSWORD:-}"
+    DWL_REGISTRY_CLIENT_TOKEN: "${DWL_REGISTRY_CLIENT_TOKEN:?Please set cluster client token}"
+    DWL_REGISTRY_ADMIN_USER: "${DWL_REGISTRY_ADMIN_USER:-dwladmin}"
+    DWL_REGISTRY_ADMIN_PASSWORD: "${DWL_REGISTRY_ADMIN_PASSWORD:?Please set admin password}"
+    DWL_REGISTRY_ADMIN_SECRET: "${DWL_REGISTRY_ADMIN_SECRET:?Please set identical 32+ byte cluster master secret}"
+
+services:
+  dwl-registry-1:
+    <<: *registry-common
+    ports: ["9008:9008", "9009:9009"]
+    environment:
+      <<: *registry-env
+      DWL_REGISTRY_NODE_ID: "xingshu-node-1"
+      DWL_REGISTRY_ADVERTISE_HTTP_PORT: "9008"
+      DWL_REGISTRY_ADVERTISE_GRPC_PORT: "9009"
+
+  dwl-registry-2:
+    <<: *registry-common
+    ports: ["9018:9008", "9019:9009"]
+    environment:
+      <<: *registry-env
+      DWL_REGISTRY_NODE_ID: "xingshu-node-2"
+      DWL_REGISTRY_ADVERTISE_HTTP_PORT: "9018"
+      DWL_REGISTRY_ADVERTISE_GRPC_PORT: "9019"
+
+  dwl-registry-3:
+    <<: *registry-common
+    ports: ["9028:9008", "9029:9009"]
+    environment:
+      <<: *registry-env
+      DWL_REGISTRY_NODE_ID: "xingshu-node-3"
+      DWL_REGISTRY_ADVERTISE_HTTP_PORT: "9028"
+      DWL_REGISTRY_ADVERTISE_GRPC_PORT: "9029"

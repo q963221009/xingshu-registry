@@ -1,0 +1,46 @@
+# Java / Maven
+target/
+*.jar
+*.war
+*.ear
+*.class
+hs_err_pid*
+replay_pid*
+
+# Node / Frontend
+node_modules/
+dist/
+dist-ssr/
+*.local
+.pnpm-store/
+
+# IDE / OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+
+# Logs & Cache
+logs/
+*.log
+.dwl-registry-cache/
+
+# AI Agent / Scratch Artifacts
+.qoder/
+.agents/
+.claude/
+.cursor/
+.opencode/
+.trae/

@@ -1,0 +1,33 @@
+# ==============================================================================
+# XingShu Registry Console Ingress Template
+# Console Nginx only proxies /v1/ops/ and explicitly rejects /v1/data/ & /v1/integration/ (403)
+# ==============================================================================
+
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: xingshu-registry-ingress
+  namespace: xingshu
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "20m"
+    nginx.ingress.kubernetes.io/proxy-connect-timeout: "15"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "60"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "60"
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - registry.example.com
+      secretName: xingshu-tls-secret
+  rules:
+    - host: registry.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: dwl-registry-console
+                port:
+                  number: 80

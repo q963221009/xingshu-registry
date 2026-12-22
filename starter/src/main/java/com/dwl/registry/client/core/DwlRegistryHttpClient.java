@@ -1,0 +1,206 @@
+package com.dwl.registry.client.core;
+
+import com.dwl.registry.client.model.DwlRegistryModels;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 轻量 HTTP 数据面辅助客户端（用于冷启动 ConfigData 拉取、60s MD5 对账与服务列表兜底）。
+ */
+public class DwlRegistryHttpClient {
+
+    private final List<String> baseUrls;
+    private final String token;
+    private final ObjectMapper mapper;
+    private final HttpClient http;
+    private final java.util.concurrent.atomic.AtomicInteger rrCursor = new java.util.concurrent.atomic.AtomicInteger(0);
+
+    public DwlRegistryHttpClient(String baseUrlCsv, String token, ObjectMapper mapper) {
+        List<String> parsed = new ArrayList<>();
+        String raw = (baseUrlCsv == null || baseUrlCsv.isBlank()) ? "http://localhost:9008" : baseUrlCsv;
+        for (String part : raw.split(",")) {
+            String trimmed = part.trim();
+            if (trimmed.isEmpty()) continue;
+            if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
+                trimmed = "http://" + trimmed;
+            }
+            parsed.add(trimmed.endsWith("/") ? trimmed.substring(0, trimmed.length() - 1) : trimmed);
+        }
+        this.baseUrls = parsed.isEmpty() ? List.of("http://localhost:9008") : List.copyOf(parsed);
+        this.token = token == null ? "" : token.trim();
+        this.mapper = mapper;
+        this.http = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(3))
+                .build();
+    }
+
+    public List<String> getBaseUrls() {
+        return baseUrls;
+    }
+
+    public DwlRegistryModels.ClientSnapshot fetchInstances(String ns, String group, String service) {
+        try {
+            String path = "/v1/data/instances?namespaceId=" + enc(ns)
+                    + "&groupName=" + enc(group)
+                    + "&serviceName=" + enc(service)
+                    + "&healthyOnly=true";
+            JsonNode data = getJsonData(path);
+            if (data == null || data.isNull()) return null;
+            return mapper.treeToValue(data, DwlRegistryModels.ClientSnapshot.class);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    public List<String> fetchServiceNames(String ns, String group) {
+        try {
+            JsonNode data = getJsonData("/v1/data/services?namespaceId=" + enc(ns) + "&groupName=" + enc(group));
+            if (data == null || !data.isArray()) return Collections.emptyList();
+            List<String> out = new ArrayList<>();
+            for (JsonNode n : data) {
+                out.add(n.asString());
+            }
+            return out;
+        } catch (Exception e) {
+            return Collections.emptyList();
+        }
+    }
+
+    public DwlRegistryModels.ConfigPayload fetchConfig(String ns, String group, String dataId) {
+        try {
+            String path = "/v1/data/configs?namespaceId=" + enc(ns)
+                    + "&groupName=" + enc(group)
+                    + "&dataId=" + enc(dataId);
+            JsonNode data = getJsonData(path);
+            if (data == null || data.isNull()) return null;
+            return mapper.treeToValue(data, DwlRegistryModels.ConfigPayload.class);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    public boolean publishConfig(String ns, String group, String dataId, String content, String contentType) {
+        try {
+            Map<String, Object> payload = new java.util.LinkedHashMap<>();
+            payload.put("namespaceId", ns);
+            payload.put("groupName", group);
+            payload.put("dataId", dataId);
+            payload.put("content", content == null ? "" : content);
+            payload.put("contentType", contentType == null ? "" : contentType);
+            JsonNode root = postJson("/v1/data/configs/publish", mapper.writeValueAsString(payload));
+            return root != null && root.path("code").asInt(0) == 200;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    public List<Map<String, Object>> fetchFrontendManifest(String ns, String appType, String tenantCode) {
+        try {
+            StringBuilder path = new StringBuilder("/v1/data/frontend/manifest?namespaceId=").append(enc(ns));
+            if (appType != null && !appType.isBlank()) path.append("&appType=").append(enc(appType));
+            if (tenantCode != null && !tenantCode.isBlank()) path.append("&tenantCode=").append(enc(tenantCode));
+            JsonNode data = getJsonData(path.toString());
+            if (data == null || !data.isArray()) return Collections.emptyList();
+            List<Map<String, Object>> out = new ArrayList<>();
+            for (JsonNode n : data) {
+                @SuppressWarnings("unchecked")
+                Map<String, Object> m = mapper.treeToValue(n, Map.class);
+                out.add(m);
+            }
+            return out;
+        } catch (Exception e) {
+            return Collections.emptyList();
+        }
+    }
+
+    public List<Map<String, Object>> fetchClusterNodes() {
+        try {
+            JsonNode data = getJsonData("/v1/data/cluster/nodes");
+            if (data == null || !data.isArray()) return Collections.emptyList();
+            List<Map<String, Object>> out = new ArrayList<>();
+            for (JsonNode n : data) {
+                @SuppressWarnings("unchecked")
+                Map<String, Object> m = mapper.treeToValue(n, Map.class);
+                out.add(m);
+            }
+            return out;
+        } catch (Exception e) {
+            return Collections.emptyList();
+        }
+    }
+
+    public List<Map<String, Object>> checkConfigMd5(List<Map<String, String>> items) {
+        if (items == null || items.isEmpty()) return Collections.emptyList();
+        try {
+            JsonNode root = postJson("/v1/data/configs/check", mapper.writeValueAsString(items));
+            if (root == null || root.path("code").asInt(0) != 200 || !root.path("data").isArray()) return Collections.emptyList();
+            List<Map<String, Object>> diff = new ArrayList<>();
+            for (JsonNode n : root.path("data")) {
+                @SuppressWarnings("unchecked")
+                Map<String, Object> m = mapper.treeToValue(n, Map.class);
+                diff.add(m);
+            }
+            return diff;
+        } catch (Exception e) {
+            return Collections.emptyList();
+        }
+    }
+
+    private JsonNode getJsonData(String pathAndQuery) {
+        int n = baseUrls.size();
+        int start = Math.floorMod(rrCursor.getAndIncrement(), n);
+        for (int i = 0; i < n; i++) {
+            String base = baseUrls.get((start + i) % n);
+            try {
+                HttpRequest.Builder req = HttpRequest.newBuilder()
+                        .uri(URI.create(base + pathAndQuery))
+                        .timeout(Duration.ofSeconds(4))
+                        .GET();
+                if (!token.isBlank()) req.header("X-Registry-Token", token);
+                HttpResponse<String> resp = http.send(req.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                if (resp.statusCode() != 200) continue;
+                JsonNode root = mapper.readTree(resp.body());
+                if (root.path("code").asInt(0) == 200) return root.path("data");
+            } catch (Exception ignored) {
+                // 故障转移至下一个节点
+            }
+        }
+        return null;
+    }
+
+    private JsonNode postJson(String path, String body) {
+        int n = baseUrls.size();
+        int start = Math.floorMod(rrCursor.getAndIncrement(), n);
+        for (int i = 0; i < n; i++) {
+            String base = baseUrls.get((start + i) % n);
+            try {
+                HttpRequest.Builder req = HttpRequest.newBuilder()
+                        .uri(URI.create(base + path))
+                        .timeout(Duration.ofSeconds(5))
+                        .header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8));
+                if (!token.isBlank()) req.header("X-Registry-Token", token);
+                HttpResponse<String> resp = http.send(req.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                if (resp.statusCode() == 200) return mapper.readTree(resp.body());
+            } catch (Exception ignored) {
+            }
+        }
+        return null;
+    }
+
+    private static String enc(String v) {
+        return URLEncoder.encode(v == null ? "" : v, StandardCharsets.UTF_8);
+    }
+}

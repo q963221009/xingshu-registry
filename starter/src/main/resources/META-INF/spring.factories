@@ -1,0 +1,5 @@
+org.springframework.boot.context.config.ConfigDataLocationResolver=\
+com.dwl.registry.client.configdata.DwlRegistryConfigDataLocationResolver
+
+org.springframework.boot.context.config.ConfigDataLoader=\
+com.dwl.registry.client.configdata.DwlRegistryConfigDataLoader
