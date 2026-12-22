@@ -79,16 +79,93 @@ public class DwlRegistryHttpClient {
     }
 
     public DwlRegistryModels.ConfigPayload fetchConfig(String ns, String group, String dataId) {
+        return fetchConfig(ns, group, dataId, null, null);
+    }
+
+    public DwlRegistryModels.ConfigPayload fetchConfig(String ns, String group, String dataId, String clientIp, String lane) {
         try {
-            String path = "/v1/data/configs?namespaceId=" + enc(ns)
-                    + "&groupName=" + enc(group)
-                    + "&dataId=" + enc(dataId);
-            JsonNode data = getJsonData(path);
+            StringBuilder path = new StringBuilder("/v1/data/configs?namespaceId=").append(enc(ns))
+                    .append("&groupName=").append(enc(group))
+                    .append("&dataId=").append(enc(dataId));
+            if (clientIp != null && !clientIp.isBlank()) path.append("&clientIp=").append(enc(clientIp));
+            if (lane != null && !lane.isBlank()) path.append("&lane=").append(enc(lane));
+            JsonNode data = getJsonData(path.toString());
             if (data == null || data.isNull()) return null;
             return mapper.treeToValue(data, DwlRegistryModels.ConfigPayload.class);
         } catch (Exception e) {
             return null;
         }
+    }
+
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> evaluateFeatureFlag(String ns, String flagKey, String targetingKey, Map<String, Object> context) {
+        try {
+            Map<String, Object> body = new java.util.LinkedHashMap<>();
+            body.put("namespaceId", ns);
+            body.put("flagKey", flagKey);
+            body.put("targetingKey", targetingKey == null ? "anonymous" : targetingKey);
+            body.put("context", context == null ? Map.of() : context);
+            JsonNode root = postJson("/v1/data/flags/evaluate", mapper.writeValueAsString(body));
+            if (root != null && root.path("code").asInt(0) == 200) {
+                return mapper.treeToValue(root.path("data"), Map.class);
+            }
+        } catch (Exception ignored) {}
+        return Map.of();
+    }
+
+    @SuppressWarnings("unchecked")
+    public List<Map<String, Object>> discoverAiAssets(String ns, String assetType, String capability, String tenantTag) {
+        try {
+            StringBuilder path = new StringBuilder("/v1/data/ai/discover?namespaceId=").append(enc(ns));
+            if (assetType != null && !assetType.isBlank()) path.append("&assetType=").append(enc(assetType));
+            if (capability != null && !capability.isBlank()) path.append("&capability=").append(enc(capability));
+            if (tenantTag != null && !tenantTag.isBlank()) path.append("&tenantTag=").append(enc(tenantTag));
+            JsonNode data = getJsonData(path.toString());
+            if (data == null || !data.isArray()) return Collections.emptyList();
+            List<Map<String, Object>> out = new ArrayList<>();
+            for (JsonNode n : data) out.add(mapper.treeToValue(n, Map.class));
+            return out;
+        } catch (Exception e) {
+            return Collections.emptyList();
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    public List<Map<String, Object>> fetchTrafficPolicies(String ns, String serviceName) {
+        try {
+            StringBuilder path = new StringBuilder("/v1/data/traffic/policies?namespaceId=").append(enc(ns));
+            if (serviceName != null && !serviceName.isBlank()) path.append("&serviceName=").append(enc(serviceName));
+            JsonNode data = getJsonData(path.toString());
+            if (data == null || !data.isArray()) return Collections.emptyList();
+            List<Map<String, Object>> out = new ArrayList<>();
+            for (JsonNode n : data) out.add(mapper.treeToValue(n, Map.class));
+            return out;
+        } catch (Exception e) {
+            return Collections.emptyList();
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> issueWorkloadSvid(String ns, String workloadKind, String workloadName, long ttlSec) {
+        try {
+            Map<String, Object> body = Map.of("namespaceId", ns, "workloadKind", workloadKind, "workloadName", workloadName, "ttlSec", ttlSec);
+            JsonNode root = postJson("/v1/data/svid/issue", mapper.writeValueAsString(body));
+            if (root != null && root.path("code").asInt(0) == 200) {
+                return mapper.treeToValue(root.path("data"), Map.class);
+            }
+        } catch (Exception ignored) {}
+        return Map.of();
+    }
+
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> verifyWorkloadSvid(String token) {
+        try {
+            JsonNode root = postJson("/v1/data/svid/verify", mapper.writeValueAsString(Map.of("token", token == null ? "" : token)));
+            if (root != null && root.path("code").asInt(0) == 200) {
+                return mapper.treeToValue(root.path("data"), Map.class);
+            }
+        } catch (Exception ignored) {}
+        return Map.of("valid", false);
     }
 
     public boolean publishConfig(String ns, String group, String dataId, String content, String contentType) {

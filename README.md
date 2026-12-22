@@ -1,37 +1,40 @@
 <div align="center">
 
-# 星枢 · XingShu Registry
+# 星枢 · XingShu Registry v2.0
 
-**面向万级微服务实例与多形态前端应用的独立高并发 gRPC 服务注册、后量子加密配置与统一治理中心**
+**新一代后量子云原生与 AI 控制面枢纽（微服务 · 微前端 · AI MCP/A2A · 抗量子配置 · OpenFeature · Envoy xDS v3 · PQC-SPIFFE CA）**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Version](https://img.shields.io/badge/Release-v2.0.0-2b45c5.svg)](CHANGELOG.md)
 [![Java](https://img.shields.io/badge/Java-21%2B%20%7C%20JDK%2025%20LTS-orange.svg)](https://adoptium.net/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1.3-brightgreen.svg)](https://spring.io/projects/spring-boot)
 [![gRPC](https://img.shields.io/badge/gRPC-HTTP%2F2%20Bidi%20Stream-244c5a.svg)](https://grpc.io/)
 [![Post-Quantum](https://img.shields.io/badge/NIST%20PQC-ML--KEM--768%20%2B%20ML--DSA--65-6f42c1.svg)](docs/05-security-and-strict-pqc.md)
+[![MCP & xDS](https://img.shields.io/badge/Control%20Plane-MCP%20%2B%20A2A%20%2B%20Envoy%20xDS%20v3-0f766e.svg)](docs/09-nextgen-hub-v2.md)
 [![Vue 3](https://img.shields.io/badge/Console-Vue%203.5%20%2B%20Vite%208-42b883.svg)](console/)
 
-[English](README.en.md) · [全景架构](docs/01-architecture.md) · [快速开始](#-快速开始) · [SDK 接入](docs/07-java-sdk-guide.md) · [安全架构](docs/05-security-and-strict-pqc.md) · [部署运维](docs/08-deployment-and-troubleshooting.md)
+[English](README.en.md) · [v2.0 新一代枢纽指南](docs/09-nextgen-hub-v2.md) · [全景架构](docs/01-architecture.md) · [快速开始](#-快速开始) · [SDK 接入](docs/07-java-sdk-guide.md) · [安全架构](docs/05-security-and-strict-pqc.md) · [部署运维](docs/08-deployment-and-troubleshooting.md)
 
 </div>
 
 ---
 
-## ✨ 为什么选择星枢（XingShu Registry）？
+## ✨ 为什么选择星枢（XingShu Registry v2.0）？
 
-在现代云原生与微前端全栈架构中，传统注册配置中心常面临三大痛点：**海量实例下 HTTP 轮询与反序列化开销大**、**敏感配置明文落库与控制台明文传输抗量子风险**、以及**后端微服务与前端微应用（qiankun / Web / H5 / 小程序）治理割裂**。
+传统注册配置中心（Nacos / Consul / Apollo）停留在「后端微服务 + 静态配置」时代。而在 AI Agent、微前端多端协同与后量子安全并行的今天，企业真正需要的是一个**四维合一、自带治理与零信任身份的新一代控制面枢纽**。
 
-**星枢（XingShu Registry）** 基于 **Spring Boot 4 WebFlux + 原生 gRPC HTTP/2 双向流 + NIST 后量子密码学（ML-KEM-768 / ML-DSA-65）** 从零构建，提供零外部业务耦合的独立基础设施底座：
+**星枢 v2.0（XingShu Registry）** 基于 **Spring Boot 4 WebFlux + 原生 gRPC HTTP/2 双向流 + NIST 后量子密码学（ML-KEM-768 / ML-DSA-65）** 从零构建，零外部业务耦合：
 
 | 核心维度 | 能力亮点 |
 | :--- | :--- |
-| **万级并发内存引擎** | 读路径 100% 命中无锁内存快照；预序列化零拷贝广播；`180ms` 变更合并防滚动发版推送风暴；`30%` 推空保护（Fail-Open） |
-| **原生 gRPC HTTP/2 双向流** | 基于 `grpc-netty-shaded` 全双工长连接（`:9009`）；实例注册、毫秒级断连摘流、按需订阅与配置变更轻信号推送 |
-| **端到端 NIST 后量子安全** | 控制面全链路 **ML-KEM-768 + ML-DSA-65 + HKDF-SHA3-256 + AES-256-GCM** 密文隧道（支持 `STRICT_PQC_ONLY` 严格单轨，426 拒明文）；配置落库 `enc:pqc1:` 混合加密抗 HNDL 攻击 |
-| **无 Raft 负担的动态多节点 HA** | `AUTO / STANDALONE / CLUSTER` 自适应；独立守护心跳线程 + Redis Stream 属主双重校验防脑裂 + 20s 反熵自愈对账；混沌演练强杀单节点零丢流 |
-| **前后端一体化注册与灰度** | 将微前端（qiankun）、独立 Web、H5 与小程序建模为一等公民，支持虚拟线程并发主动探活（含 SSRF 守卫）、按租户灰度 Manifest 与上下游微服务拓扑联动 |
-| **开箱即用独立控制台与联邦 SSO** | Vue 3.5 + Vite 8 + `@noble/post-quantum` 纯前端抗量子握手；内置 PBKDF2 RBAC（超管/运维/只读）、首登强改密、防爆破锁定、WAF 护盾、全量审计与企业应用集成免密 SSO |
-| **Spring Boot 4 / Cloud 2025 SDK** | 零侵入 `dwl-registry-starter`，原生实现 `DiscoveryClient`、`ReactiveDiscoveryClient`、`ConfigDataLoader` 与本地磁盘原子快照容灾 |
+| **四维统一资产注册平面** | 后端微服务（万级无锁内存引擎 + 180ms 合并 + 30% 推空保护）+ 前端微应用/H5/小程序 + **AI MCP Server / A2A Agent / 大模型端点池**（真实 MCP `tools/list` & A2A `agent-card.json` 协议探活）+ 抗量子配置 |
+| **配置灰度双轨 + 真·热更新** | 支持 IP / 泳道 / 百分比双轨灰度配置、一键转全量、监听客户端实时 **MD5 一致性漂移矩阵**；Starter SDK 原生驱动 Spring `@RefreshScope`（`EnvironmentChangeEvent`）与 `@RegistryConfigListener` |
+| **CNCF OpenFeature 特性开关** | 内置多变体特性开关（Boolean / String / Number / JSON）、有序条件规则与确定性 **SHA-256 百分比放量分桶**，代码发布与业务放量彻底解耦 |
+| **实时流量治理 & Envoy xDS v3** | 统一发布泳道染色、限流、熔断与混沌故障注入策略，并一键实时编译为标准 **Envoy xDS v3（CDS / EDS / RDS）** 控制面快照 |
+| **全域四维拓扑 · 爆炸半径 · 时间机器** | 自动构建「前端 ⇄ AI/MCP ⇄ 微服务 ⇄ 配置/开关/策略」实时依赖图，变更前 BFS 穿透推演**爆炸半径与风险评级**；不可变控制面时间机器支持 **CloudEvents 1.0** 导出 |
+| **端到端 NIST PQC + PQC-SPIFFE CA** | 控制面 **ML-KEM-768 + ML-DSA-65 + AES-256-GCM** 严格单轨加密隧道（426 拒明文）；内置 **PQC-SPIFFE CA** 为微服务/Agent 签发 `ML-DSA-65` 短期工作负载身份（`XSPQC1.*`）并支持全集群毫秒吊销 |
+| **AI 原生自托管 MCP Server** | 自身暴露标准 JSON-RPC 2.0 MCP Server（`/v1/ops/mcp` & `/v1/data/mcp`）7 大安全工具，Claude / Cursor / OpenCode 与企业 SRE 智能体可直连查询拓扑、推演爆炸半径与回放时间机器 |
+| **无 Raft 负担的动态多节点 HA** | `AUTO / STANDALONE / CLUSTER` 自适应；独立守护心跳线程 + Redis Stream 属主双重校验防脑裂 + 20s 反熵自愈对账；提供 Docker Compose、K8s 清单、**Helm Chart** 与 **Grafana 监控大盘** |
 
 ---
 
@@ -86,8 +89,10 @@ xingshu-registry/
 ├── sql/                          # PostgreSQL 幂等 DDL 脚本（启动亦可自动初始化）
 ├── deploy/
 │   ├── docker-compose/           # 一键全栈 / 单节点 / 3节点集群 Docker Compose 模板
+│   ├── helm/xingshu-registry/    # 生产级 Helm Chart（3 节点 HA + PDB + Prometheus 注解）
+│   ├── observability/            # Grafana 监控大盘 JSON
 │   └── kubernetes/               # 3节点 HA + PDB + Headless + Ingress 生产 K8s 清单
-└── docs/                         # 完整 8 篇架构设计、协议、安全、SDK 与运维排查手册
+└── docs/                         # 完整 9 篇架构设计、协议、安全、SDK、v2.0 枢纽与运维手册
 ```
 
 ---

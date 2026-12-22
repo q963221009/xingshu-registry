@@ -27,6 +27,8 @@ public class DwlRegistryClientProperties {
     private int instancePort = 0;
     private double weight = 1.0d;
     private String clusterName = "DEFAULT";
+    /** 灰度泳道标签（如 canary / blue / green，自动写入实例元数据并用于配置灰度与泳道路由） */
+    private String lane = "";
     private boolean registerEnabled = true;
     private long heartbeatIntervalMs = 10_000L;
     private long reconcileIntervalMs = 60_000L;

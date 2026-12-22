@@ -45,6 +45,11 @@ public class RegistryOpsConfigController {
         List<ConfigEntry.Item> items = configs.listConfigs(namespaceId, groupName, keyword, maskSensitive);
         for (ConfigEntry.Item it : items) {
             it.setWatcherCount(sessionHub.configWatcherCount(it.getNamespaceId(), it.getGroupName(), it.getDataId()));
+            var gray = configs.getGrayConfig(it.getNamespaceId(), it.getGroupName(), it.getDataId());
+            if (gray != null && gray.isEnabled()) {
+                it.setHasGray(true);
+                it.setGrayName(gray.getGrayName());
+            }
         }
         return RegistryResult.ok(items);
     }
@@ -228,6 +233,90 @@ public class RegistryOpsConfigController {
         }
         audit(ex, "CONFIG_BATCH_DELETE", "count=" + deleted, "HIGH", "批量删除 " + deleted + " 项配置");
         return RegistryResult.ok(Map.of("deleted", deleted));
+    }
+
+    // ==================== v2.0 配置灰度双轨发布与实时监听一致性矩阵 ====================
+
+    @GetMapping("/gray")
+    public RegistryResult<com.dwl.registry.model.HubModels.ConfigGray> getGray(
+            @RequestParam(defaultValue = "public") String namespaceId,
+            @RequestParam(defaultValue = "DEFAULT_GROUP") String groupName,
+            @RequestParam String dataId,
+            ServerWebExchange ex) {
+        AuthPrincipal p = principal(ex);
+        var gray = configs.getGrayConfig(namespaceId, groupName, dataId);
+        if (gray != null && p != null && !p.canWrite()) {
+            gray = gray.toBuilder().content(RegistryConfigStore.maskSensitiveText(gray.getContent())).build();
+        }
+        return RegistryResult.ok(gray);
+    }
+
+    @PostMapping("/gray")
+    public RegistryResult<com.dwl.registry.model.HubModels.ConfigGray> publishGray(
+            @RequestBody Map<String, Object> body, ServerWebExchange ex) {
+        AuthPrincipal p = principal(ex);
+        String ns = str(body.get("namespaceId"), "public");
+        checkNamespace(p, ns);
+        String grp = str(body.get("groupName"), "DEFAULT_GROUP");
+        String did = str(body.get("dataId"), "");
+        boolean enc = Boolean.TRUE.equals(body.get("encrypted"));
+        var saved = configs.publishGrayConfig(
+                ns, grp, did,
+                str(body.get("grayName"), "canary"),
+                str(body.get("grayRuleType"), "IP_OR_LANE"),
+                str(body.get("grayRuleExpr"), ""),
+                str(body.get("content"), ""),
+                str(body.get("contentType"), "yaml"),
+                p.username(), enc);
+        audit(ex, "CONFIG_GRAY_PUBLISH", ns + "/" + did, "HIGH",
+                "发布配置灰度 [" + saved.getGrayName() + "] rule=" + saved.getGrayRuleExpr());
+        return RegistryResult.ok(saved);
+    }
+
+    @PostMapping("/gray/promote")
+    public RegistryResult<ConfigEntry.Item> promoteGray(@RequestBody Map<String, Object> body, ServerWebExchange ex) {
+        AuthPrincipal p = principal(ex);
+        String ns = str(body.get("namespaceId"), "public");
+        checkNamespace(p, ns);
+        String grp = str(body.get("groupName"), "DEFAULT_GROUP");
+        String did = str(body.get("dataId"), "");
+        ConfigEntry.Item formal = configs.promoteGrayToFormal(ns, grp, did, p.username());
+        audit(ex, "CONFIG_GRAY_PROMOTE", ns + "/" + did, "HIGH", "配置灰度一键转全量 -> v" + formal.getRevision());
+        return RegistryResult.ok(formal);
+    }
+
+    @DeleteMapping("/gray")
+    public RegistryResult<Map<String, Object>> stopGray(
+            @RequestParam(defaultValue = "public") String namespaceId,
+            @RequestParam(defaultValue = "DEFAULT_GROUP") String groupName,
+            @RequestParam String dataId,
+            ServerWebExchange ex) {
+        AuthPrincipal p = principal(ex);
+        checkNamespace(p, namespaceId);
+        boolean ok = configs.stopGrayConfig(namespaceId, groupName, dataId);
+        audit(ex, "CONFIG_GRAY_STOP", namespaceId + "/" + dataId, "MEDIUM", "中止配置灰度 stopped=" + ok);
+        return RegistryResult.ok(Map.of("stopped", ok));
+    }
+
+    @GetMapping("/watchers")
+    public RegistryResult<Map<String, Object>> listWatchers(
+            @RequestParam(defaultValue = "public") String namespaceId,
+            @RequestParam(defaultValue = "DEFAULT_GROUP") String groupName,
+            @RequestParam String dataId) {
+        ConfigEntry.Item formal = configs.getConfig(namespaceId, groupName, dataId);
+        String serverMd5 = formal == null ? "" : formal.getMd5();
+        var watchers = sessionHub.listConfigWatchers(namespaceId, groupName, dataId, serverMd5);
+        long synced = watchers.stream().filter(w -> "SYNCED".equals(w.getSyncState())).count();
+        long drifted = watchers.stream().filter(w -> "DRIFTED".equals(w.getSyncState())).count();
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("dataId", dataId);
+        out.put("serverMd5", serverMd5);
+        out.put("revision", formal == null ? 0L : formal.getRevision());
+        out.put("totalWatchers", watchers.size());
+        out.put("syncedCount", synced);
+        out.put("driftedCount", drifted);
+        out.put("watchers", watchers);
+        return RegistryResult.ok(out);
     }
 
     private static AuthPrincipal principal(ServerWebExchange ex) {

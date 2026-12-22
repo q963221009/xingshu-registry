@@ -84,6 +84,9 @@
           <div class="cell-main">
             <div class="cell-title-row">
               <span class="cell-title mono" :title="row.dataId">{{ row.dataId }}</span>
+              <span v-if="row.hasGray" class="reg-pill amber mono" style="height: 20px; font-size: 10.5px">
+                灰度 · {{ row.grayName || 'canary' }}
+              </span>
               <button class="copy-mini" title="复制 Data ID" @click.stop="copyText(row.dataId, '已复制 Data ID')">
                 <el-icon size="13"><CopyDocument /></el-icon>
               </button>
@@ -112,11 +115,16 @@
         </template>
       </el-table-column>
 
-      <el-table-column prop="watcherCount" label="实时监听" width="102" align="right" sortable>
+      <el-table-column prop="watcherCount" label="实时监听" width="112" align="right" sortable>
         <template #default="{ row }">
-          <span class="reg-pill mono" :class="(row.watcherCount || 0) > 0 ? 'ok' : 'neutral'">
+          <button
+            class="reg-pill mono watcher-btn"
+            :class="(row.watcherCount || 0) > 0 ? 'ok' : 'neutral'"
+            title="点击查看实时监听客户端与 MD5 一致性矩阵"
+            @click="openWatchers(row)"
+          >
             {{ row.watcherCount || 0 }} 客户端
-          </span>
+          </button>
         </template>
       </el-table-column>
 
@@ -147,6 +155,8 @@
               <el-button link type="primary">更多</el-button>
               <template #dropdown>
                 <el-dropdown-menu>
+                  <el-dropdown-item v-if="canWrite" command="gray">灰度发布 (Canary)</el-dropdown-item>
+                  <el-dropdown-item command="watchers">监听者 MD5 一致性</el-dropdown-item>
                   <el-dropdown-item v-if="canWrite" command="clone">克隆到其他空间</el-dropdown-item>
                   <el-dropdown-item command="download">下载配置文件</el-dropdown-item>
                   <el-dropdown-item command="copyKey">复制完整标识</el-dropdown-item>
@@ -436,6 +446,104 @@
         </el-button>
       </template>
     </el-dialog>
+
+    <!-- 居中模态框：v2.0 配置灰度双轨发布 (Canary / Lane / IP / Percentage) -->
+    <el-dialog
+      v-model="grayVisible"
+      :title="`配置灰度双轨发布 · ${grayForm.namespaceId}/${grayForm.dataId}`"
+      width="740px"
+      align-center
+      append-to-body
+      destroy-on-close
+      class="dwl-center-dialog"
+    >
+      <div v-if="grayExists" class="gray-active-banner">
+        <span class="reg-pill amber mono">灰度生效中 · {{ grayForm.grayName }}</span>
+        <div style="display: flex; gap: 8px">
+          <el-popconfirm title="确认将当前灰度版本一键转为正式全量配置？" @confirm="doPromoteGray">
+            <template #reference>
+              <el-button size="small" type="success" :loading="grayWorking">一键转全量</el-button>
+            </template>
+          </el-popconfirm>
+          <el-popconfirm title="确认中止灰度并恢复全部客户端使用正式配置？" @confirm="doStopGray">
+            <template #reference>
+              <el-button size="small" type="danger" plain :loading="grayWorking">中止灰度</el-button>
+            </template>
+          </el-popconfirm>
+        </div>
+      </div>
+
+      <el-form :model="grayForm" label-position="top">
+        <div style="display: grid; grid-template-columns: 1fr 1fr 1.6fr; gap: 12px">
+          <el-form-item label="灰度标识 (grayName)">
+            <el-input v-model="grayForm.grayName" placeholder="canary" />
+          </el-form-item>
+          <el-form-item label="命中策略类型">
+            <el-select v-model="grayForm.grayRuleType" style="width: 100%">
+              <el-option label="IP / 泳道标签 (IP_OR_LANE)" value="IP_OR_LANE" />
+              <el-option label="确定性百分比 (PERCENTAGE)" value="PERCENTAGE" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="灰度规则表达式">
+            <el-input
+              v-model="grayForm.grayRuleExpr"
+              class="mono"
+              :placeholder="grayForm.grayRuleType === 'PERCENTAGE' ? '输入 0-100，如 20' : '如 lane:canary,ip:10.0.1.8'"
+            />
+          </el-form-item>
+        </div>
+        <el-form-item label="灰度配置内容">
+          <el-input v-model="grayForm.content" type="textarea" :rows="11" class="mono" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="grayVisible = false">关闭</el-button>
+        <el-button type="primary" :loading="grayWorking" @click="doPublishGray">发布 / 更新灰度版本</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 居中模态框：v2.0 监听客户端 MD5 一致性矩阵 -->
+    <el-dialog
+      v-model="watchersVisible"
+      :title="`实时监听客户端 MD5 一致性矩阵 · ${watchersData?.dataId || ''}`"
+      width="780px"
+      align-center
+      append-to-body
+      destroy-on-close
+      class="dwl-center-dialog"
+    >
+      <div v-if="watchersData" class="watcher-kpis">
+        <span class="reg-pill info mono">服务端版本 v{{ watchersData.revision }} · MD5 {{ (watchersData.serverMd5 || '').slice(0, 12) }}</span>
+        <span class="reg-pill ok mono">已同步 {{ watchersData.syncedCount }}</span>
+        <span class="reg-pill" :class="watchersData.driftedCount > 0 ? 'err' : 'neutral'" style="font-family: var(--reg-font-mono)">
+          漂移未同步 {{ watchersData.driftedCount }}
+        </span>
+      </div>
+      <el-table v-loading="watchersLoading" :data="watchersData?.watchers || []" size="small" stripe>
+        <el-table-column prop="serviceName" label="监听微服务" min-width="140">
+          <template #default="{ row }"><span class="mono" style="font-weight: 600">{{ row.serviceName || '未注册会话' }}</span></template>
+        </el-table-column>
+        <el-table-column prop="clientIp" label="客户端 IP" width="130">
+          <template #default="{ row }"><span class="mono">{{ row.clientIp || '-' }}</span></template>
+        </el-table-column>
+        <el-table-column prop="lane" label="泳道" width="90">
+          <template #default="{ row }"><span class="mono">{{ row.lane || 'stable' }}</span></template>
+        </el-table-column>
+        <el-table-column prop="appliedMd5" label="客户端已生效 MD5" width="145">
+          <template #default="{ row }"><span class="mono">{{ (row.appliedMd5 || '-').slice(0, 12) }}</span></template>
+        </el-table-column>
+        <el-table-column prop="syncState" label="一致性状态" width="115" align="center">
+          <template #default="{ row }">
+            <span class="reg-pill mono" :class="row.syncState === 'SYNCED' ? 'ok' : row.syncState === 'DRIFTED' ? 'err' : 'neutral'">
+              {{ row.syncState }}
+            </span>
+          </template>
+        </el-table-column>
+      </el-table>
+      <template #footer>
+        <el-button @click="watchersVisible = false">关闭</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -443,7 +551,13 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { CopyDocument, Search } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { registryApi, type ConfigHistory, type ConfigItem, type NamespaceItem } from '../api/registry'
+import {
+  registryApi,
+  type ConfigHistory,
+  type ConfigItem,
+  type ConfigWatchersResp,
+  type NamespaceItem,
+} from '../api/registry'
 import { computeLcsDiff, copyText, downloadFile, formatTimeStr, validateConfigSyntax } from '../utils/diff'
 
 const props = defineProps<{
@@ -512,6 +626,25 @@ const importGroup = ref('DEFAULT_GROUP')
 const importEncrypt = ref(true)
 const importing = ref(false)
 const importQueue = ref<Array<{ dataId: string; content: string }>>([])
+
+const grayVisible = ref(false)
+const grayExists = ref(false)
+const grayWorking = ref(false)
+const grayForm = reactive({
+  namespaceId: 'prod',
+  groupName: 'DEFAULT_GROUP',
+  dataId: '',
+  grayName: 'canary',
+  grayRuleType: 'IP_OR_LANE',
+  grayRuleExpr: 'lane:canary',
+  content: '',
+  contentType: 'yaml',
+  encrypted: true,
+})
+
+const watchersVisible = ref(false)
+const watchersLoading = ref(false)
+const watchersData = ref<ConfigWatchersResp | null>(null)
 
 const encryptedCount = computed(() => configs.value.filter((c) => c.encrypted).length)
 const watchedCount = computed(() => configs.value.filter((c) => (c.watcherCount || 0) > 0).length)
@@ -685,6 +818,14 @@ async function submitPublish() {
 }
 
 async function onRowCommand(cmd: string, row: ConfigItem) {
+  if (cmd === 'gray') {
+    await openGray(row)
+    return
+  }
+  if (cmd === 'watchers') {
+    await openWatchers(row)
+    return
+  }
   if (cmd === 'clone') {
     openClone([row])
     return
@@ -714,6 +855,93 @@ async function onRowCommand(cmd: string, row: ConfigItem) {
       ElMessage.success('配置已删除')
       loadConfigs()
     } catch {}
+  }
+}
+
+async function openGray(row: ConfigItem) {
+  grayForm.namespaceId = row.namespaceId
+  grayForm.groupName = row.groupName
+  grayForm.dataId = row.dataId
+  grayForm.contentType = row.contentType
+  grayForm.encrypted = Boolean(row.encrypted)
+  grayExists.value = false
+  try {
+    const existing = await registryApi.getConfigGray(row.namespaceId, row.groupName, row.dataId)
+    if (existing) {
+      grayExists.value = true
+      grayForm.grayName = existing.grayName || 'canary'
+      grayForm.grayRuleType = existing.grayRuleType || 'IP_OR_LANE'
+      grayForm.grayRuleExpr = existing.grayRuleExpr || ''
+      grayForm.content = existing.content || ''
+    } else {
+      const detail = await registryApi.getConfigDetail(row.namespaceId, row.groupName, row.dataId, false)
+      grayForm.grayName = 'canary'
+      grayForm.grayRuleType = 'IP_OR_LANE'
+      grayForm.grayRuleExpr = 'lane:canary'
+      grayForm.content = detail.content || ''
+    }
+    grayVisible.value = true
+  } catch (e: any) {
+    ElMessage.error(e?.message || '加载配置灰度信息失败')
+  }
+}
+
+async function doPublishGray() {
+  if (!grayForm.grayRuleExpr.trim()) {
+    ElMessage.warning('请填写灰度命中规则表达式（如 lane:canary 或百分比 20）')
+    return
+  }
+  grayWorking.value = true
+  try {
+    await registryApi.publishConfigGray({ ...grayForm })
+    ElMessage.success('配置灰度版本已发布并实时广播')
+    grayExists.value = true
+    loadConfigs()
+  } catch (e: any) {
+    ElMessage.error(e?.message || '发布配置灰度失败')
+  } finally {
+    grayWorking.value = false
+  }
+}
+
+async function doPromoteGray() {
+  grayWorking.value = true
+  try {
+    await registryApi.promoteConfigGray(grayForm.namespaceId, grayForm.groupName, grayForm.dataId)
+    ElMessage.success('灰度版本已一键转为正式全量配置')
+    grayVisible.value = false
+    loadConfigs()
+  } catch (e: any) {
+    ElMessage.error(e?.message || '转全量失败')
+  } finally {
+    grayWorking.value = false
+  }
+}
+
+async function doStopGray() {
+  grayWorking.value = true
+  try {
+    await registryApi.stopConfigGray(grayForm.namespaceId, grayForm.groupName, grayForm.dataId)
+    ElMessage.success('已中止配置灰度')
+    grayVisible.value = false
+    loadConfigs()
+  } catch (e: any) {
+    ElMessage.error(e?.message || '中止灰度失败')
+  } finally {
+    grayWorking.value = false
+  }
+}
+
+async function openWatchers(row: ConfigItem) {
+  watchersVisible.value = true
+  watchersLoading.value = true
+  watchersData.value = null
+  try {
+    watchersData.value = await registryApi.listConfigWatchers(row.namespaceId, row.groupName, row.dataId)
+  } catch (e: any) {
+    ElMessage.error(e?.message || '查询监听客户端一致性失败')
+  } finally {
+    watchersLoading.value = false
   }
 }
 
@@ -973,6 +1201,28 @@ defineExpose({ reload: loadConfigs })
   color: var(--reg-ink);
   white-space: pre;
   overflow: auto;
+}
+
+.watcher-btn {
+  border: 0;
+  cursor: pointer;
+}
+
+.gray-active-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--reg-amber-bg);
+  margin-bottom: 12px;
+}
+
+.watcher-kpis {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
 }
 
 .diff-shell {

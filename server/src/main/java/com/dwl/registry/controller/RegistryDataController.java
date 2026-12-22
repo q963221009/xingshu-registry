@@ -1,14 +1,22 @@
 package com.dwl.registry.controller;
 
+import com.dwl.registry.core.RegistryAiAssetStore;
 import com.dwl.registry.core.RegistryClusterSync;
 import com.dwl.registry.core.RegistryConfigStore;
+import com.dwl.registry.core.RegistryFeatureFlagStore;
 import com.dwl.registry.core.RegistryFrontendStore;
 import com.dwl.registry.core.RegistryInstanceStore;
+import com.dwl.registry.core.RegistryTrafficPolicyStore;
 import com.dwl.registry.model.ConfigEntry;
+import com.dwl.registry.model.HubModels.FlagEvaluationResult;
+import com.dwl.registry.model.HubModels.TrafficPolicy;
+import com.dwl.registry.model.HubModels.WorkloadSvid;
 import com.dwl.registry.model.RegistryInstance;
 import com.dwl.registry.model.RegistryResult;
 import com.dwl.registry.model.SecurityModels.FrontendApp;
 import com.dwl.registry.model.ServiceSnapshot;
+import com.dwl.registry.security.RegistryPqcSpiffeCaService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -30,6 +38,15 @@ public class RegistryDataController {
     private final RegistryConfigStore configs;
     private final RegistryFrontendStore frontendStore;
     private final RegistryClusterSync clusterSync;
+
+    @Autowired(required = false)
+    private RegistryAiAssetStore aiAssetStore;
+    @Autowired(required = false)
+    private RegistryFeatureFlagStore flagStore;
+    @Autowired(required = false)
+    private RegistryTrafficPolicyStore trafficStore;
+    @Autowired(required = false)
+    private RegistryPqcSpiffeCaService spiffeCaService;
 
     public RegistryDataController(RegistryInstanceStore instances,
                                   RegistryConfigStore configs,
@@ -83,8 +100,10 @@ public class RegistryDataController {
     public RegistryResult<ConfigEntry.Item> fetchConfig(
             @RequestParam(defaultValue = "public") String namespaceId,
             @RequestParam(defaultValue = "DEFAULT_GROUP") String groupName,
-            @RequestParam String dataId) {
-        ConfigEntry.Item item = configs.getConfig(namespaceId, groupName, dataId);
+            @RequestParam String dataId,
+            @RequestParam(required = false) String clientIp,
+            @RequestParam(required = false) String lane) {
+        ConfigEntry.Item item = configs.getConfigForClient(namespaceId, groupName, dataId, clientIp, lane);
         if (item == null) {
             return RegistryResult.fail(404, "配置不存在: " + dataId);
         }
@@ -149,5 +168,70 @@ public class RegistryDataController {
     @GetMapping("/cluster/nodes")
     public RegistryResult<List<Map<String, Object>>> clusterNodes() {
         return RegistryResult.ok(clusterSync.listClusterEndpoints());
+    }
+
+    // ==================== v2.0 数据面新一代枢纽端点 ====================
+
+    @GetMapping("/ai/discover")
+    public RegistryResult<List<Map<String, Object>>> discoverAiAssets(
+            @RequestParam(defaultValue = "prod") String namespaceId,
+            @RequestParam(required = false) String assetType,
+            @RequestParam(required = false) String capability,
+            @RequestParam(required = false) String tenantTag) {
+        if (aiAssetStore == null) return RegistryResult.ok(List.of());
+        return RegistryResult.ok(aiAssetStore.discoverDirectory(namespaceId, assetType, capability, tenantTag));
+    }
+
+    @PostMapping("/flags/evaluate")
+    public RegistryResult<FlagEvaluationResult> evaluateFlag(@RequestBody Map<String, Object> body) {
+        if (flagStore == null) return RegistryResult.fail(503, "特性开关引擎未就绪");
+        String ns = String.valueOf(body.getOrDefault("namespaceId", "prod"));
+        String key = String.valueOf(body.getOrDefault("flagKey", ""));
+        String target = String.valueOf(body.getOrDefault("targetingKey", "anonymous"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> ctx = body.get("context") instanceof Map<?, ?> m ? (Map<String, Object>) m : Map.of();
+        return RegistryResult.ok(flagStore.evaluate(ns, key, target, ctx));
+    }
+
+    @PostMapping("/flags/evaluate-all")
+    public RegistryResult<Map<String, FlagEvaluationResult>> evaluateAllFlags(@RequestBody Map<String, Object> body) {
+        if (flagStore == null) return RegistryResult.ok(Map.of());
+        String ns = String.valueOf(body.getOrDefault("namespaceId", "prod"));
+        String target = String.valueOf(body.getOrDefault("targetingKey", "anonymous"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> ctx = body.get("context") instanceof Map<?, ?> m ? (Map<String, Object>) m : Map.of();
+        return RegistryResult.ok(flagStore.evaluateAll(ns, target, ctx));
+    }
+
+    @GetMapping("/traffic/policies")
+    public RegistryResult<List<TrafficPolicy>> trafficPolicies(
+            @RequestParam(defaultValue = "prod") String namespaceId,
+            @RequestParam(required = false) String serviceName) {
+        if (trafficStore == null) return RegistryResult.ok(List.of());
+        return RegistryResult.ok(trafficStore.listPolicies(namespaceId, serviceName, null).stream()
+                .filter(TrafficPolicy::isEnabled).toList());
+    }
+
+    @GetMapping("/xds/snapshot")
+    public RegistryResult<Map<String, Object>> envoyXdsSnapshot(
+            @RequestParam(defaultValue = "prod") String namespaceId) {
+        if (trafficStore == null) return RegistryResult.ok(Map.of());
+        return RegistryResult.ok(trafficStore.buildEnvoyXdsSnapshot(namespaceId));
+    }
+
+    @PostMapping("/svid/issue")
+    public RegistryResult<WorkloadSvid> issueWorkloadSvid(@RequestBody Map<String, Object> body) {
+        if (spiffeCaService == null) return RegistryResult.fail(503, "PQC-SPIFFE CA 未就绪");
+        String ns = String.valueOf(body.getOrDefault("namespaceId", "prod"));
+        String kind = String.valueOf(body.getOrDefault("workloadKind", "service"));
+        String name = String.valueOf(body.getOrDefault("workloadName", ""));
+        long ttl = body.get("ttlSec") instanceof Number n ? n.longValue() : 3600L;
+        return RegistryResult.ok(spiffeCaService.issueSvid(ns, kind, name, ttl, "workload-self"));
+    }
+
+    @PostMapping("/svid/verify")
+    public RegistryResult<Map<String, Object>> verifyWorkloadSvid(@RequestBody Map<String, String> body) {
+        if (spiffeCaService == null) return RegistryResult.fail(503, "PQC-SPIFFE CA 未就绪");
+        return RegistryResult.ok(spiffeCaService.verifySvid(body.getOrDefault("token", "")));
     }
 }

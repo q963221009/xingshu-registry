@@ -1,0 +1,61 @@
+{
+  "title": "XingShu Registry v2.0 — Control Plane Observability",
+  "uid": "xingshu-registry-v2",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "tags": ["xingshu", "registry", "grpc", "pqc", "ai-mesh"],
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Healthy Nodes (UP)",
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
+      "targets": [{ "expr": "count(up{job=~\"dwl-registry.*\"})", "refId": "A" }]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Active gRPC Bidi Streams",
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
+      "targets": [{ "expr": "sum(xingshu_grpc_active_sessions)", "refId": "A" }]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "JVM Heap Used (MB)",
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
+      "targets": [{ "expr": "sum(jvm_memory_used_bytes{area=\"heap\",application=\"dwl-registry\"}) / 1048576", "refId": "A" }]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "HTTP RPS (Control & Data Plane)",
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+      "targets": [{ "expr": "sum(rate(http_server_requests_seconds_count{application=\"dwl-registry\"}[1m]))", "refId": "A" }]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "JVM Heap & Live Threads per Pod",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+      "targets": [
+        { "expr": "jvm_memory_used_bytes{area=\"heap\",application=\"dwl-registry\"} / 1048576", "legendFormat": "{{instance}} Heap MB", "refId": "A" },
+        { "expr": "jvm_threads_live_threads{application=\"dwl-registry\"}", "legendFormat": "{{instance}} Threads", "refId": "B" }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "API Latency P95 (ms)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(http_server_requests_seconds_bucket{application=\"dwl-registry\"}[5m])) by (le, uri)) * 1000",
+          "legendFormat": "P95 {{uri}}",
+          "refId": "A"
+        }
+      ]
+    }
+  ]
+}

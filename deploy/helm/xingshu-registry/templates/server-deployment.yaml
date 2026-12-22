@@ -1,0 +1,88 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-server
+  labels:
+    app: dwl-registry
+    app.kubernetes.io/name: xingshu-registry
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      app: dwl-registry
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app: dwl-registry
+        app.kubernetes.io/name: xingshu-registry
+        app.kubernetes.io/instance: {{ .Release.Name }}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "{{ .Values.service.httpPort }}"
+        prometheus.io/path: "/actuator/prometheus"
+    spec:
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: dwl-registry
+              app.kubernetes.io/instance: {{ .Release.Name }}
+      containers:
+        - name: xingshu-server
+          image: "{{ .Values.image.server.repository }}:{{ .Values.image.server.tag }}"
+          imagePullPolicy: {{ .Values.image.server.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.service.httpPort }}
+            - name: grpc
+              containerPort: {{ .Values.service.grpcPort }}
+          env:
+            - name: DWL_REGISTRY_CLUSTER_MODE
+              value: {{ .Values.config.clusterMode | quote }}
+            - name: DWL_REGISTRY_PQC_MODE
+              value: {{ .Values.config.pqcMode | quote }}
+            - name: DWL_REGISTRY_AUTO_INIT_SCHEMA
+              value: {{ .Values.config.autoInitSchema | quote }}
+            - name: DWL_REGISTRY_NODE_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: DWL_REGISTRY_ADVERTISE_HOST
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: DWL_REGISTRY_DB_URL
+              value: {{ .Values.config.dbUrl | quote }}
+            - name: DWL_REGISTRY_DB_USERNAME
+              value: {{ .Values.config.dbUsername | quote }}
+            - name: DWL_REGISTRY_REDIS_HOST
+              value: {{ .Values.config.redisHost | quote }}
+            - name: DWL_REGISTRY_REDIS_PORT
+              value: {{ .Values.config.redisPort | quote }}
+            - name: DWL_REGISTRY_ADMIN_USER
+              value: {{ .Values.config.adminUsername | quote }}
+          envFrom:
+            - secretRef:
+                name: {{ .Values.existingSecret | default (printf "%s-secrets" .Release.Name) }}
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: {{ .Values.service.httpPort }}
+            failureThreshold: 30
+            periodSeconds: 3
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: {{ .Values.service.httpPort }}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: {{ .Values.service.httpPort }}
+            periodSeconds: 15
+          resources:
+            {{- toYaml .Values.resources.server | nindent 12 }}

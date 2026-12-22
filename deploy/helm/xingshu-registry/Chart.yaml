@@ -1,0 +1,19 @@
+apiVersion: v2
+name: xingshu-registry
+description: XingShu Registry v2.0 — Next-Generation Quantum-Safe Cloud-Native & AI Control Plane Hub
+type: application
+version: 2.0.0
+appVersion: "2.0.0"
+keywords:
+  - registry
+  - config-center
+  - grpc
+  - post-quantum
+  - mcp
+  - a2a
+  - openfeature
+  - envoy-xds
+  - spiffe
+home: https://github.com/q963221009/dwl
+maintainers:
+  - name: XingShu Contributors

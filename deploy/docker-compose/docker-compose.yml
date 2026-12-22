@@ -41,7 +41,7 @@ services:
     build:
       context: ../..
       dockerfile: server/Dockerfile
-    image: xingshu-registry:1.0.0
+    image: xingshu-registry:2.0.0
     container_name: xingshu-registry-server
     restart: unless-stopped
     depends_on:
@@ -73,7 +73,7 @@ services:
     build:
       context: ../../console
       dockerfile: Dockerfile
-    image: xingshu-registry-console:1.0.0
+    image: xingshu-registry-console:2.0.0
     container_name: xingshu-registry-console
     restart: unless-stopped
     depends_on:

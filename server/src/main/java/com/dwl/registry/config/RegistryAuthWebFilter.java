@@ -131,7 +131,8 @@ public class RegistryAuthWebFilter implements WebFilter {
             if (path.startsWith("/v1/ops/audit") && !principal.canWrite()) {
                 return reject(exchange, HttpStatus.FORBIDDEN, 403, "只读观察者无权查看安全审计日志");
             }
-            if (!path.startsWith("/v1/ops/auth/") && method != HttpMethod.GET && !principal.canWrite()) {
+            if (!path.startsWith("/v1/ops/auth/") && method != HttpMethod.GET
+                    && !isReadOnlyPostQuery(path) && !principal.canWrite()) {
                 return reject(exchange, HttpStatus.FORBIDDEN, 403, "只读观察者（VIEWER）无权执行变更操作");
             }
             return chain.filter(exchange);
@@ -170,6 +171,13 @@ public class RegistryAuthWebFilter implements WebFilter {
         return "/v1/ops/auth/me".equals(path)
                 || "/v1/ops/auth/change-password".equals(path)
                 || "/v1/ops/auth/logout".equals(path);
+    }
+
+    private static boolean isReadOnlyPostQuery(String path) {
+        return "/v1/ops/hub/blast-radius".equals(path)
+                || "/v1/ops/hub/flags/evaluate".equals(path)
+                || "/v1/ops/hub/spiffe/verify".equals(path)
+                || "/v1/ops/mcp".equals(path);
     }
 
     public static String resolveClientIp(ServerWebExchange exchange) {

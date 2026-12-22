@@ -126,6 +126,15 @@ public class RegistryOpsAuthController {
         return RegistryResult.ok(Map.of("loggedOut", true));
     }
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.dwl.registry.core.RegistryAiAssetStore aiAssetStore;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.dwl.registry.core.RegistryFeatureFlagStore flagStore;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.dwl.registry.core.RegistryTrafficPolicyStore trafficStore;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.dwl.registry.security.RegistryPqcSpiffeCaService spiffeCaService;
+
     @GetMapping("/overview")
     public RegistryResult<Map<String, Object>> overview() {
         Map<String, Object> snap = metrics.snapshot(
@@ -145,6 +154,12 @@ public class RegistryOpsAuthController {
         snap.put("defaultProtectThreshold", props.getDefaultProtectThreshold());
         snap.put("frontendAppCount", frontendStore.countApps());
         snap.put("frontendHealthyCount", frontendStore.countHealthyApps());
+        snap.put("aiAssetCount", aiAssetStore == null ? 0 : aiAssetStore.countAssets());
+        snap.put("featureFlagCount", flagStore == null ? 0 : flagStore.listFlags(null, null).size());
+        snap.put("trafficPolicyCount", trafficStore == null ? 0 : trafficStore.listPolicies(null, null, null).size());
+        if (spiffeCaService != null) {
+            snap.put("pqcSpiffeCa", spiffeCaService.caStatus());
+        }
         snap.put("userCount", userStore.countUsers());
         snap.put("encryptedConfigCount", configs.countEncryptedConfigs());
         snap.put("pqcEnabled", true);

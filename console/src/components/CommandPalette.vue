@@ -60,7 +60,7 @@ import { Search } from '@element-plus/icons-vue'
 import { registryApi } from '../api/registry'
 
 export interface CommandTarget {
-  tab: 'overview' | 'services' | 'frontend' | 'configs' | 'security'
+  tab: 'overview' | 'services' | 'frontend' | 'aiMesh' | 'configs' | 'governance' | 'topology' | 'security'
   namespaceId?: string
   keyword?: string
 }
@@ -97,7 +97,10 @@ const navItems = computed<CmdItem[]>(() => {
     { uid: 'nav-ov', kindLabel: '导航', tone: 'blue', title: '态势总览', subtitle: '集群拓扑、健康度仪表与命名空间隔离域', meta: 'Overview', searchHay: '态势总览 overview 集群 拓扑 命名空间', target: { tab: 'overview' } },
     { uid: 'nav-svc', kindLabel: '导航', tone: 'green', title: '后端微服务治理', subtitle: 'gRPC 实时注册实例、摘流、调权与元数据治理', meta: 'Services', searchHay: '后端微服务治理 services 实例 摘流 权重', target: { tab: 'services' } },
     { uid: 'nav-fe', kindLabel: '导航', tone: 'cyan', title: '前端微应用纳管', subtitle: '微前端子应用与多端主动探活、灰度路由清单', meta: 'Frontend', searchHay: '前端微应用纳管 frontend manifest 灰度 探活', target: { tab: 'frontend' } },
-    { uid: 'nav-cfg', kindLabel: '导航', tone: 'amber', title: '抗量子配置中心', subtitle: 'ML-KEM-768 加密落库、行级 Diff、克隆与回滚', meta: 'Configs', searchHay: '抗量子配置中心 configs yaml 加密 回滚', target: { tab: 'configs' } },
+    { uid: 'nav-ai', kindLabel: '导航', tone: 'violet', title: 'AI / MCP & A2A 资产平面', subtitle: 'MCP Server、A2A Agent 协议探活、能力发现与内置 MCP 沙箱', meta: 'AI Mesh', searchHay: 'ai mcp agent a2a 模型 沙箱 资产', target: { tab: 'aiMesh' } },
+    { uid: 'nav-cfg', kindLabel: '导航', tone: 'amber', title: '抗量子配置中心', subtitle: 'ML-KEM-768 加密落库、双轨灰度、监听 MD5 一致性与回滚', meta: 'Configs', searchHay: '抗量子配置中心 configs yaml 加密 灰度 监听 回滚', target: { tab: 'configs' } },
+    { uid: 'nav-gov', kindLabel: '导航', tone: 'blue', title: '流量治理 · OpenFeature · PQC-SVID', subtitle: 'OpenFeature 特性开关、流量策略、Envoy xDS v3 与 ML-DSA-65 CA', meta: 'Governance', searchHay: '流量 openfeature flags xds envoy spiffe svid 零信任', target: { tab: 'governance' } },
+    { uid: 'nav-topo', kindLabel: '导航', tone: 'green', title: '全域拓扑 · 爆炸半径 · 时间机器', subtitle: '四维依赖图谱、变更爆炸半径推演与 CloudEvents 1.0 事件回放', meta: 'Topology', searchHay: '拓扑 topology 爆炸半径 blast radius 时间机器 timeline cloudevents', target: { tab: 'topology' } },
   ]
   if (props.canWrite) {
     base.push({

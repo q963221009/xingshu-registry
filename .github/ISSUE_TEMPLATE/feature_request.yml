@@ -1,0 +1,16 @@
+name: Feature Request
+description: Propose a new protocol, SDK adapter, or control-plane capability
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Use case / problem statement
+      description: What architectural or operational problem does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed design
+      description: Share APIs, protocols (gRPC / xDS / MCP / A2A / OpenFeature), or UI ideas.

@@ -33,14 +33,30 @@
         </div>
         <div v-if="!sidebarCollapsed" class="brand-meta">
           <div class="brand-cn">星枢 · XingShu</div>
-          <div class="brand-sub">服务注册与配置中心</div>
+          <div class="brand-sub">v2.0 云原生与 AI 控制面枢纽</div>
         </div>
       </div>
 
       <nav class="sidebar-nav">
-        <div v-if="!sidebarCollapsed" class="nav-group-label">核心治理</div>
+        <div v-if="!sidebarCollapsed" class="nav-group-label">四维资产枢纽</div>
         <button
           v-for="tab in primaryTabs"
+          :key="tab.key"
+          class="side-item"
+          :class="{ active: activeTab === tab.key }"
+          :title="tab.label"
+          @click="switchTab(tab.key)"
+        >
+          <span class="side-icon" :class="tab.tone">
+            <el-icon><component :is="tab.icon" /></el-icon>
+          </span>
+          <span v-if="!sidebarCollapsed" class="side-text">{{ tab.label }}</span>
+          <span v-if="!sidebarCollapsed && tab.badge !== undefined" class="side-badge mono">{{ tab.badge }}</span>
+        </button>
+
+        <div v-if="!sidebarCollapsed" class="nav-group-label" style="margin-top: 16px">新一代控制面</div>
+        <button
+          v-for="tab in nextGenTabs"
           :key="tab.key"
           class="side-item"
           :class="{ active: activeTab === tab.key }"
@@ -238,6 +254,29 @@
             :can-write="canWrite"
             @update:global-ns="(v: string) => (globalNs = v)"
           />
+          <AiMeshTab
+            v-else-if="activeTab === 'aiMesh'"
+            key="aiMesh"
+            :namespaces="namespaces"
+            :global-ns="globalNs"
+            :can-write="canWrite"
+            @update:global-ns="(v: string) => (globalNs = v)"
+          />
+          <GovernanceHubTab
+            v-else-if="activeTab === 'governance'"
+            key="governance"
+            :namespaces="namespaces"
+            :global-ns="globalNs"
+            :can-write="canWrite"
+            @update:global-ns="(v: string) => (globalNs = v)"
+          />
+          <TopologyRadarTab
+            v-else-if="activeTab === 'topology'"
+            key="topology"
+            :namespaces="namespaces"
+            :global-ns="globalNs"
+            @update:global-ns="(v: string) => (globalNs = v)"
+          />
           <UsersSecurityTab
             v-else
             key="security"
@@ -296,7 +335,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import {
-  ArrowDown, Cpu, Document, Expand, Fold, FullScreen, Grid, Lock, Odometer, Refresh, Search, Setting,
+  ArrowDown, Connection, Cpu, Document, Expand, Fold, FullScreen, Grid, Lock, MagicStick, Odometer, Refresh, Search, Setting, Share,
 } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import {
@@ -316,10 +355,13 @@ import OverviewTab from './components/OverviewTab.vue'
 import ServicesTab from './components/ServicesTab.vue'
 import FrontendTab from './components/FrontendTab.vue'
 import ConfigsTab from './components/ConfigsTab.vue'
+import AiMeshTab from './components/AiMeshTab.vue'
+import GovernanceHubTab from './components/GovernanceHubTab.vue'
+import TopologyRadarTab from './components/TopologyRadarTab.vue'
 import UsersSecurityTab from './components/UsersSecurityTab.vue'
 import CommandPalette, { type CommandTarget } from './components/CommandPalette.vue'
 
-type TabKey = 'overview' | 'services' | 'frontend' | 'configs' | 'security'
+type TabKey = 'overview' | 'services' | 'frontend' | 'aiMesh' | 'configs' | 'governance' | 'topology' | 'security'
 type Density = 'compact' | 'default' | 'comfortable'
 
 const isEmbedded = ref(
@@ -360,14 +402,29 @@ const primaryTabs = computed(() => [
   { key: 'overview' as TabKey, label: '态势总览', icon: Odometer, tone: 'blue' },
   { key: 'services' as TabKey, label: '后端微服务', icon: Cpu, tone: 'green', badge: overview.value?.serviceCount },
   { key: 'frontend' as TabKey, label: '前端微应用', icon: Grid, tone: 'cyan', badge: overview.value?.frontendAppCount },
+  { key: 'aiMesh' as TabKey, label: 'AI & MCP 资产', icon: MagicStick, tone: 'violet', badge: overview.value?.aiAssetCount },
   { key: 'configs' as TabKey, label: '配置中心', icon: Document, tone: 'amber', badge: overview.value?.configCount },
+])
+
+const nextGenTabs = computed(() => [
+  {
+    key: 'governance' as TabKey,
+    label: '流量 · 开关 · SVID',
+    icon: Connection,
+    tone: 'blue',
+    badge: (overview.value?.featureFlagCount || 0) + (overview.value?.trafficPolicyCount || 0),
+  },
+  { key: 'topology' as TabKey, label: '全域拓扑 · 时间机器', icon: Share, tone: 'green' },
 ])
 
 const pageMetaMap: Record<TabKey, { title: string; desc: string }> = {
   overview: { title: '态势总览', desc: '集群实时健康度、多节点拓扑与命名空间隔离概览' },
   services: { title: '后端微服务治理', desc: '实时实例展开治理、元数据标签编辑、批量摘流与推空保护' },
   frontend: { title: '前端微应用纳管', desc: '列表/卡片双视图、主动探活、上下游健康联动与灰度清单模拟' },
-  configs: { title: '抗量子配置中心', desc: 'ML-KEM-768 加密落库、语法校验、发前 Diff 预览与跨空间克隆' },
+  aiMesh: { title: 'AI / MCP & A2A 资产平面', desc: '统一注册 MCP Server、A2A Agent 与模型端点，协议探活、能力发现与自托管 MCP 沙箱' },
+  configs: { title: '抗量子配置中心', desc: 'ML-KEM-768 加密落库、双轨灰度发布、监听者 MD5 一致性矩阵与跨空间克隆' },
+  governance: { title: '流量治理 · OpenFeature · 零信任 CA', desc: 'OpenFeature 特性开关与 SHA-256 分桶、流量策略与 Envoy xDS v3 编译、PQC-SPIFFE 身份颁发' },
+  topology: { title: '四维全域拓扑 · 爆炸半径 · 时间机器', desc: '跨前端/AI/微服务/配置实时依赖图谱、变更前爆炸半径推演与 CloudEvents 1.0 事件回放' },
   security: { title: '用户与安全中心', desc: '安全态势、RBAC 角色与命名空间权限管理、全量操作审计' },
 }
 const currentMeta = computed(() => pageMetaMap[activeTab.value])

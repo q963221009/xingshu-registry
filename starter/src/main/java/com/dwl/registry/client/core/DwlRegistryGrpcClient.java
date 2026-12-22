@@ -221,7 +221,7 @@ public class DwlRegistryGrpcClient implements AutoCloseable {
         String cacheKey = grp + "@@" + did;
         ConfigPayload cached = configCache.get(cacheKey);
         if (cached != null) return cached;
-        ConfigPayload remote = httpClient.fetchConfig(props.getNamespaceId(), grp, did);
+        ConfigPayload remote = httpClient.fetchConfig(props.getNamespaceId(), grp, did, resolveSelfIp(), props.getLane());
         if (remote != null) {
             configCache.put(cacheKey, remote);
             diskCache.saveConfig(remote);
@@ -256,13 +256,35 @@ public class DwlRegistryGrpcClient implements AutoCloseable {
             configListeners.computeIfAbsent(cacheKey, k -> new CopyOnWriteArrayList<>()).add(listener);
         }
         if (watchedConfigs.add(cacheKey) && connected.get()) {
+            ConfigPayload cur = configCache.get(cacheKey);
             sendFrame(ClientFrame.builder()
                     .type("CONFIG_WATCH")
                     .namespaceId(props.getNamespaceId())
                     .groupName(grp)
                     .dataId(did)
+                    .md5(cur == null ? null : cur.getMd5())
                     .build());
         }
+    }
+
+    public Map<String, Object> evaluateFeatureFlag(String flagKey, String targetingKey, Map<String, Object> context) {
+        return httpClient.evaluateFeatureFlag(props.getNamespaceId(), flagKey, targetingKey, context);
+    }
+
+    public List<Map<String, Object>> discoverAiAssets(String assetType, String capability, String tenantTag) {
+        return httpClient.discoverAiAssets(props.getNamespaceId(), assetType, capability, tenantTag);
+    }
+
+    public List<Map<String, Object>> fetchTrafficPolicies(String serviceName) {
+        return httpClient.fetchTrafficPolicies(props.getNamespaceId(), serviceName);
+    }
+
+    public Map<String, Object> issueWorkloadSvid(String workloadKind, String workloadName, long ttlSec) {
+        return httpClient.issueWorkloadSvid(props.getNamespaceId(), workloadKind, workloadName, ttlSec);
+    }
+
+    public Map<String, Object> verifyWorkloadSvid(String svidToken) {
+        return httpClient.verifyWorkloadSvid(svidToken);
     }
 
     private void openStream() {
@@ -323,11 +345,13 @@ public class DwlRegistryGrpcClient implements AutoCloseable {
                 String[] parts = ck.split("@@", 2);
                 String grp = parts.length == 2 ? parts[0] : props.getGroupName();
                 String did = parts.length == 2 ? parts[1] : ck;
+                ConfigPayload cur = configCache.get(ck);
                 sendFrame(ClientFrame.builder()
                         .type("CONFIG_WATCH")
                         .namespaceId(props.getNamespaceId())
                         .groupName(grp)
                         .dataId(did)
+                        .md5(cur == null ? null : cur.getMd5())
                         .build());
             }
         }
@@ -355,10 +379,19 @@ public class DwlRegistryGrpcClient implements AutoCloseable {
     private void refreshConfigAndNotify(String groupName, String dataId) {
         String grp = (groupName == null || groupName.isBlank()) ? props.getGroupName() : groupName.trim();
         String cacheKey = grp + "@@" + dataId;
-        ConfigPayload latest = httpClient.fetchConfig(props.getNamespaceId(), grp, dataId);
+        ConfigPayload latest = httpClient.fetchConfig(props.getNamespaceId(), grp, dataId, resolveSelfIp(), props.getLane());
         if (latest == null) return;
         configCache.put(cacheKey, latest);
         diskCache.saveConfig(latest);
+        if (connected.get()) {
+            sendFrame(ClientFrame.builder()
+                    .type("CONFIG_WATCH")
+                    .namespaceId(props.getNamespaceId())
+                    .groupName(grp)
+                    .dataId(dataId)
+                    .md5(latest.getMd5())
+                    .build());
+        }
         List<Consumer<ConfigPayload>> ls = configListeners.get(cacheKey);
         if (ls != null) {
             for (Consumer<ConfigPayload> c : ls) {
@@ -437,6 +470,10 @@ public class DwlRegistryGrpcClient implements AutoCloseable {
             }
         }
         String cluster = props.getClusterName() == null || props.getClusterName().isBlank() ? "DEFAULT" : props.getClusterName();
+        Map<String, String> meta = new LinkedHashMap<>(props.getMetadata());
+        if (props.getLane() != null && !props.getLane().isBlank()) {
+            meta.putIfAbsent("lane", props.getLane().trim());
+        }
         return ClientInstance.builder()
                 .namespaceId(props.getNamespaceId())
                 .groupName(props.getGroupName())
@@ -447,8 +484,19 @@ public class DwlRegistryGrpcClient implements AutoCloseable {
                 .weight(props.getWeight() > 0 ? props.getWeight() : 1.0d)
                 .clusterName(cluster)
                 .ephemeral(true)
-                .metadata(new LinkedHashMap<>(props.getMetadata()))
+                .metadata(meta)
                 .build();
+    }
+
+    private String resolveSelfIp() {
+        if (selfInstance != null && selfInstance.getIp() != null && !selfInstance.getIp().isBlank()) {
+            return selfInstance.getIp();
+        }
+        if (props.getInstanceIp() != null && !props.getInstanceIp().isBlank()) {
+            return props.getInstanceIp().trim();
+        }
+        String podIp = System.getenv("POD_IP");
+        return podIp == null ? "" : podIp.trim();
     }
 
     @Override

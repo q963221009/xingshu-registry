@@ -1,6 +1,8 @@
 package com.dwl.registry.core;
 
 import com.dwl.registry.model.ConfigEntry;
+import com.dwl.registry.model.HubModels.ConfigWatcherInfo;
+import com.dwl.registry.model.RegistryInstance;
 import com.dwl.registry.model.WsFrame;
 import io.grpc.stub.StreamObserver;
 import jakarta.annotation.PostConstruct;
@@ -10,6 +12,8 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -93,11 +97,60 @@ public class RegistryWsSessionHub {
         if (set != null) set.remove(sessionId);
     }
 
+    public void bindClientIdentity(String sessionId, RegistryInstance inst) {
+        SessionState state = sessions.get(sessionId);
+        if (state == null || inst == null) return;
+        state.serviceName = inst.getServiceName() == null ? "" : inst.getServiceName();
+        state.clientIp = inst.getIp() == null ? "" : inst.getIp();
+        if (inst.getMetadata() != null && inst.getMetadata().get("lane") != null) {
+            state.lane = inst.getMetadata().get("lane");
+        }
+        state.lastHeartbeatMs = System.currentTimeMillis();
+    }
+
+    public void touchHeartbeat(String sessionId) {
+        SessionState state = sessions.get(sessionId);
+        if (state != null) state.lastHeartbeatMs = System.currentTimeMillis();
+    }
+
     public void watchConfig(String sessionId, String configKey) {
+        watchConfig(sessionId, configKey, null);
+    }
+
+    public void watchConfig(String sessionId, String configKey, String appliedMd5) {
         SessionState state = sessions.get(sessionId);
         if (state == null || configKey == null || configKey.isBlank()) return;
         state.watchedConfigs.add(configKey);
+        if (appliedMd5 != null && !appliedMd5.isBlank()) {
+            state.appliedConfigMd5.put(configKey, appliedMd5.trim());
+        }
         configWatchers.computeIfAbsent(configKey, k -> ConcurrentHashMap.newKeySet()).add(sessionId);
+    }
+
+    public List<ConfigWatcherInfo> listConfigWatchers(String namespaceId, String groupName, String dataId, String serverMd5) {
+        String configKey = ConfigEntry.buildConfigKey(namespaceId, groupName, dataId);
+        Set<String> set = configWatchers.get(configKey);
+        if (set == null || set.isEmpty()) return List.of();
+        List<ConfigWatcherInfo> out = new ArrayList<>();
+        for (String sid : set) {
+            SessionState st = sessions.get(sid);
+            if (st == null || st.closed) continue;
+            String applied = st.appliedConfigMd5.getOrDefault(configKey, "");
+            String syncState = applied.isEmpty() ? "UNKNOWN"
+                    : (applied.equals(serverMd5) ? "SYNCED" : "DRIFTED");
+            out.add(ConfigWatcherInfo.builder()
+                    .sessionId(sid)
+                    .serviceName(st.serviceName)
+                    .clientIp(st.clientIp)
+                    .lane(st.lane)
+                    .appliedMd5(applied)
+                    .serverMd5(serverMd5 == null ? "" : serverMd5)
+                    .syncState(syncState)
+                    .connectedAtMs(st.connectedAtMs)
+                    .lastHeartbeatMs(st.lastHeartbeatMs)
+                    .build());
+        }
+        return out;
     }
 
     /**
@@ -194,9 +247,15 @@ public class RegistryWsSessionHub {
         final String sessionId;
         final StreamObserver<byte[]> observer;
         final Object sendLock = new Object();
+        final long connectedAtMs = System.currentTimeMillis();
+        volatile long lastHeartbeatMs = connectedAtMs;
+        volatile String serviceName = "";
+        volatile String clientIp = "";
+        volatile String lane = "";
         volatile boolean closed = false;
         final Set<String> subscribedServices = ConcurrentHashMap.newKeySet();
         final Set<String> watchedConfigs = ConcurrentHashMap.newKeySet();
+        final ConcurrentHashMap<String, String> appliedConfigMd5 = new ConcurrentHashMap<>();
 
         SessionState(String sessionId, StreamObserver<byte[]> observer) {
             this.sessionId = sessionId;

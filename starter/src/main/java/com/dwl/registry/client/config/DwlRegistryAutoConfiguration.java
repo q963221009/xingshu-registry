@@ -1,5 +1,6 @@
 package com.dwl.registry.client.config;
 
+import com.dwl.registry.client.configdata.DwlRegistryConfigRefresher;
 import com.dwl.registry.client.core.DwlRegistryGrpcClient;
 import com.dwl.registry.client.discovery.DwlDiscoveryClient;
 import com.dwl.registry.client.discovery.DwlReactiveDiscoveryClient;
@@ -10,7 +11,9 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.cloud.client.discovery.DiscoveryClient;
 import org.springframework.cloud.client.discovery.ReactiveDiscoveryClient;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
+import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.Environment;
 import reactor.core.publisher.Flux;
 import tools.jackson.databind.ObjectMapper;
@@ -45,5 +48,14 @@ public class DwlRegistryAutoConfiguration {
     @ConditionalOnMissingBean(DwlReactiveDiscoveryClient.class)
     public ReactiveDiscoveryClient dwlReactiveDiscoveryClient(DwlRegistryGrpcClient client) {
         return new DwlReactiveDiscoveryClient(client);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public DwlRegistryConfigRefresher dwlRegistryConfigRefresher(ConfigurableEnvironment environment,
+                                                                 ApplicationEventPublisher publisher,
+                                                                 DwlRegistryGrpcClient client,
+                                                                 DwlRegistryClientProperties props) {
+        return new DwlRegistryConfigRefresher(environment, publisher, client, props);
     }
 }

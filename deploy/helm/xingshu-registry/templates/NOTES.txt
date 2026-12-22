@@ -1,0 +1,13 @@
+XingShu Registry v2.0 has been deployed!
+
+1. Port-forward the Management Console locally:
+   kubectl port-forward svc/{{ .Release.Name }}-console 9088:80
+   Open http://localhost:9088
+
+2. Connect Spring Boot 4 microservices via gRPC:
+   dwl.registry.server-http-addr=http://dwl-registry:{{ .Values.service.httpPort }}
+   dwl.registry.grpc-host=dwl-registry
+   dwl.registry.grpc-port={{ .Values.service.grpcPort }}
+
+3. Connect AI Agents to XingShu's Built-in MCP Server:
+   POST http://dwl-registry:{{ .Values.service.httpPort }}/v1/data/mcp (Header: X-Registry-Token)

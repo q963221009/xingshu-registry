@@ -15,6 +15,18 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     sourcemap: false,
-    chunkSizeWarningLimit: 1200,
+    chunkSizeWarningLimit: 1100,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'vendor-element', test: /node_modules[\\/]element-plus/ },
+            { name: 'vendor-icons', test: /node_modules[\\/]@element-plus[\\/]icons-vue/ },
+            { name: 'vendor-pqc', test: /node_modules[\\/]@noble[\\/]/ },
+            { name: 'vendor-vue', test: /node_modules[\\/](vue|@vue)[\\/]/ },
+          ],
+        },
+      },
+    },
   },
 })

@@ -127,6 +127,7 @@ public class RegistryGrpcServer implements SmartLifecycle {
                     }
                     inst.setSessionId(sessionId);
                     RegistryInstance saved = instanceStore.register(inst, false);
+                    sessionHub.bindClientIdentity(sessionId, saved);
                     sessionHub.sendFrame(sessionId, WsFrame.builder()
                             .type("ACK").requestId(frame.getRequestId())
                             .serviceName(saved.getServiceName())
@@ -141,6 +142,7 @@ public class RegistryGrpcServer implements SmartLifecycle {
                 }
                 case "HEARTBEAT" -> {
                     RegistryInstance inst = frame.getInstance();
+                    sessionHub.touchHeartbeat(sessionId);
                     boolean ok = inst != null && instanceStore.heartbeat(
                             inst.getNamespaceId(), inst.getGroupName(), inst.getServiceName(), inst.getInstanceId());
                     sessionHub.sendFrame(sessionId, WsFrame.builder().type("ACK").requestId(frame.getRequestId()).message(ok ? "PONG" : "NEED_REGISTER").build());
@@ -173,10 +175,10 @@ public class RegistryGrpcServer implements SmartLifecycle {
                     String grp = frame.getGroupName();
                     if (frame.getDataIds() != null) {
                         for (String did : frame.getDataIds()) {
-                            sessionHub.watchConfig(sessionId, ConfigEntry.buildConfigKey(ns, grp, did));
+                            sessionHub.watchConfig(sessionId, ConfigEntry.buildConfigKey(ns, grp, did), frame.getMd5());
                         }
                     } else if (frame.getDataId() != null) {
-                        sessionHub.watchConfig(sessionId, ConfigEntry.buildConfigKey(ns, grp, frame.getDataId()));
+                        sessionHub.watchConfig(sessionId, ConfigEntry.buildConfigKey(ns, grp, frame.getDataId()), frame.getMd5());
                     }
                     sessionHub.sendFrame(sessionId, WsFrame.builder().type("ACK").requestId(frame.getRequestId()).message("WATCHING").build());
                 }

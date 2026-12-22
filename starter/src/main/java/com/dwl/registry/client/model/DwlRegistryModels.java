@@ -132,5 +132,8 @@ public final class DwlRegistryModels {
         private String contentType;
         private String md5;
         private long revision;
+        private boolean hasGray;
+        private boolean grayHit;
+        private String grayName;
     }
 }

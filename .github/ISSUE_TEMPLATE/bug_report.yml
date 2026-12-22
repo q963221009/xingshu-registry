@@ -1,0 +1,27 @@
+name: Bug Report
+description: Report a defect in XingShu Server, Starter SDK, or Vue Console
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - Server (gRPC / Control Plane / AI Mesh / xDS / SPIFFE)
+        - Starter SDK (Spring Boot 4 / @RefreshScope)
+        - Console (Vue 3 / PQC Transport)
+        - Deployment (Docker Compose / Helm / Kubernetes)
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and expected behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce & logs
+      placeholder: Include sanitized config snippets and stack traces (never paste secrets or tokens).

@@ -3,6 +3,7 @@ package com.dwl.registry.core;
 import com.dwl.registry.config.RegistryAdminAuthService;
 import com.dwl.registry.config.RegistryProperties;
 import com.dwl.registry.model.ConfigEntry;
+import com.dwl.registry.model.HubModels.ConfigGray;
 import com.dwl.registry.security.RegistryPqcEnvelope;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
@@ -60,6 +61,7 @@ public class RegistryConfigStore {
 
     /** 无库降级内存存储（供离线/单元测试无缝运行） */
     private final ConcurrentHashMap<String, ConfigEntry.Item> memConfigs = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, ConfigGray> memGrayConfigs = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, List<ConfigEntry.History>> memHistory = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, ConfigEntry.Namespace> memNamespaces = new ConcurrentHashMap<>();
     private final AtomicLong memIdGen = new AtomicLong(1000L);
@@ -166,11 +168,196 @@ public class RegistryConfigStore {
                     create_time TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP
                 )""");
         jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS dwl_registry.reg_config_gray (
+                    id BIGSERIAL PRIMARY KEY,
+                    namespace_id VARCHAR(64) NOT NULL DEFAULT 'public',
+                    group_name VARCHAR(128) NOT NULL DEFAULT 'DEFAULT_GROUP',
+                    data_id VARCHAR(256) NOT NULL,
+                    gray_name VARCHAR(64) NOT NULL DEFAULT 'canary',
+                    gray_rule_type VARCHAR(32) NOT NULL DEFAULT 'IP_OR_LANE',
+                    gray_rule_expr TEXT NOT NULL DEFAULT '',
+                    content TEXT NOT NULL DEFAULT '',
+                    content_type VARCHAR(32) NOT NULL DEFAULT 'yaml',
+                    md5 VARCHAR(64) NOT NULL DEFAULT '',
+                    encrypted BOOLEAN NOT NULL DEFAULT FALSE,
+                    enabled BOOLEAN NOT NULL DEFAULT TRUE,
+                    operator VARCHAR(64) NOT NULL DEFAULT 'system',
+                    update_time TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    CONSTRAINT uk_reg_config_gray UNIQUE (namespace_id, group_name, data_id)
+                )""");
+        jdbcTemplate.execute("""
                 INSERT INTO dwl_registry.reg_namespace (namespace_id, namespace_name, description)
                 VALUES ('public','公共空间 (public)','默认公共命名空间'),
                        ('dev','开发环境 (dev)','开发与联调环境'),
                        ('prod','生产环境 (prod)','生产集群环境')
                 ON CONFLICT (namespace_id) DO NOTHING""");
+    }
+
+    /**
+     * 客户端拉取配置（支持灰度命中）：若存在活跃灰度配置且 clientIp / lane / 百分比命中规则，则优先返回灰度内容。
+     */
+    public ConfigEntry.Item getConfigForClient(String namespaceId, String groupName, String dataId,
+                                               String clientIp, String lane) {
+        ConfigEntry.Item formal = getConfig(namespaceId, groupName, dataId);
+        ConfigGray gray = getGrayConfig(namespaceId, groupName, dataId);
+        if (gray != null && gray.isEnabled() && matchesGrayRule(gray, clientIp, lane)) {
+            long rev = formal == null ? 1L : formal.getRevision();
+            return ConfigEntry.Item.builder()
+                    .id(formal == null ? gray.getId() : formal.getId())
+                    .namespaceId(gray.getNamespaceId())
+                    .groupName(gray.getGroupName())
+                    .dataId(gray.getDataId())
+                    .content(gray.getContent())
+                    .contentType(gray.getContentType())
+                    .md5(gray.getMd5())
+                    .revision(rev)
+                    .encrypted(gray.isEncrypted())
+                    .hasGray(true)
+                    .grayHit(true)
+                    .grayName(gray.getGrayName())
+                    .updateBy(gray.getOperator())
+                    .updateTime(gray.getUpdateTime())
+                    .build();
+        }
+        if (formal != null && gray != null && gray.isEnabled()) {
+            formal.setHasGray(true);
+            formal.setGrayName(gray.getGrayName());
+        }
+        return formal;
+    }
+
+    public ConfigGray publishGrayConfig(String namespaceId, String groupName, String dataId,
+                                        String grayName, String grayRuleType, String grayRuleExpr,
+                                        String content, String contentType, String operator, boolean encrypted) {
+        String ns = normNs(namespaceId);
+        String grp = normGrp(groupName);
+        String did = dataId == null ? "" : dataId.trim();
+        if (did.isEmpty()) throw new IllegalArgumentException("dataId 不能为空");
+        String gName = (grayName == null || grayName.isBlank()) ? "canary" : grayName.trim();
+        String rType = (grayRuleType == null || grayRuleType.isBlank()) ? "IP_OR_LANE" : grayRuleType.trim().toUpperCase();
+        String rExpr = grayRuleExpr == null ? "" : grayRuleExpr.trim();
+        String body = content == null ? "" : content;
+        String type = (contentType == null || contentType.isBlank()) ? inferContentType(did) : contentType.trim().toLowerCase();
+        String op = (operator == null || operator.isBlank()) ? "ops-admin" : operator.trim();
+        String md5 = md5Hex(body);
+        String key = ConfigEntry.buildConfigKey(ns, grp, did);
+        boolean usePqc = (encrypted || properties.isStrictPqcOnly()) && authService != null;
+        String storedBody = usePqc ? authService.pqcEnvelope().seal(body, key + "@@gray") : body;
+        LocalDateTime now = LocalDateTime.now();
+
+        if (dbReady) {
+            jdbcTemplate.update("""
+                    INSERT INTO dwl_registry.reg_config_gray
+                    (namespace_id, group_name, data_id, gray_name, gray_rule_type, gray_rule_expr,
+                     content, content_type, md5, encrypted, enabled, operator, update_time)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,TRUE,?,CURRENT_TIMESTAMP)
+                    ON CONFLICT (namespace_id, group_name, data_id) DO UPDATE SET
+                        gray_name=EXCLUDED.gray_name, gray_rule_type=EXCLUDED.gray_rule_type,
+                        gray_rule_expr=EXCLUDED.gray_rule_expr, content=EXCLUDED.content,
+                        content_type=EXCLUDED.content_type, md5=EXCLUDED.md5,
+                        encrypted=EXCLUDED.encrypted, enabled=TRUE, operator=EXCLUDED.operator,
+                        update_time=CURRENT_TIMESTAMP""",
+                    ns, grp, did, gName, rType, rExpr, storedBody, type, md5, usePqc, op);
+        } else {
+            memGrayConfigs.put(key, ConfigGray.builder()
+                    .id(memIdGen.incrementAndGet()).namespaceId(ns).groupName(grp).dataId(did)
+                    .grayName(gName).grayRuleType(rType).grayRuleExpr(rExpr)
+                    .content(body).contentType(type).md5(md5).encrypted(usePqc).enabled(true)
+                    .operator(op).updateTime(now).build());
+        }
+        sessionHub.broadcastConfigChanged(ns, grp, did, md5, 0L);
+        clusterSync.publishConfigChanged(ns, grp, did, md5, 0L);
+        return getGrayConfig(ns, grp, did);
+    }
+
+    public ConfigGray getGrayConfig(String namespaceId, String groupName, String dataId) {
+        String ns = normNs(namespaceId);
+        String grp = normGrp(groupName);
+        String did = dataId == null ? "" : dataId.trim();
+        String key = ConfigEntry.buildConfigKey(ns, grp, did);
+        if (dbReady) {
+            List<ConfigGray> rows = jdbcTemplate.query(
+                    "SELECT * FROM dwl_registry.reg_config_gray WHERE namespace_id=? AND group_name=? AND data_id=?",
+                    (rs, i) -> {
+                        Timestamp ut = rs.getTimestamp("update_time");
+                        String raw = rs.getString("content");
+                        boolean enc = rs.getBoolean("encrypted");
+                        String plain = (enc && authService != null && RegistryPqcEnvelope.isEncrypted(raw))
+                                ? authService.pqcEnvelope().open(raw, key + "@@gray") : raw;
+                        return ConfigGray.builder()
+                                .id(rs.getLong("id")).namespaceId(rs.getString("namespace_id"))
+                                .groupName(rs.getString("group_name")).dataId(rs.getString("data_id"))
+                                .grayName(rs.getString("gray_name")).grayRuleType(rs.getString("gray_rule_type"))
+                                .grayRuleExpr(rs.getString("gray_rule_expr")).content(plain)
+                                .contentType(rs.getString("content_type")).md5(rs.getString("md5"))
+                                .encrypted(enc).enabled(rs.getBoolean("enabled"))
+                                .operator(rs.getString("operator"))
+                                .updateTime(ut == null ? null : ut.toLocalDateTime()).build();
+                    }, ns, grp, did);
+            return rows.isEmpty() ? null : rows.get(0);
+        }
+        return memGrayConfigs.get(key);
+    }
+
+    public boolean stopGrayConfig(String namespaceId, String groupName, String dataId) {
+        String ns = normNs(namespaceId);
+        String grp = normGrp(groupName);
+        String did = dataId == null ? "" : dataId.trim();
+        String key = ConfigEntry.buildConfigKey(ns, grp, did);
+        boolean ok = dbReady
+                ? jdbcTemplate.update("DELETE FROM dwl_registry.reg_config_gray WHERE namespace_id=? AND group_name=? AND data_id=?", ns, grp, did) > 0
+                : memGrayConfigs.remove(key) != null;
+        if (ok) {
+            ConfigEntry.Item formal = getConfig(ns, grp, did);
+            if (formal != null) {
+                sessionHub.broadcastConfigChanged(ns, grp, did, formal.getMd5(), formal.getRevision());
+                clusterSync.publishConfigChanged(ns, grp, did, formal.getMd5(), formal.getRevision());
+            }
+        }
+        return ok;
+    }
+
+    public ConfigEntry.Item promoteGrayToFormal(String namespaceId, String groupName, String dataId, String operator) {
+        ConfigGray gray = getGrayConfig(namespaceId, groupName, dataId);
+        if (gray == null) {
+            throw new IllegalArgumentException("当前配置不存在活跃灰度版本: " + dataId);
+        }
+        ConfigEntry.Item formal = publishConfig(
+                gray.getNamespaceId(), gray.getGroupName(), gray.getDataId(),
+                gray.getContent(), gray.getContentType(), "",
+                "灰度版本 [" + gray.getGrayName() + "] 一键转全量发布",
+                operator, gray.isEncrypted());
+        stopGrayConfig(gray.getNamespaceId(), gray.getGroupName(), gray.getDataId());
+        return formal;
+    }
+
+    public boolean hasActiveGray(String namespaceId, String groupName, String dataId) {
+        ConfigGray g = getGrayConfig(namespaceId, groupName, dataId);
+        return g != null && g.isEnabled();
+    }
+
+    private static boolean matchesGrayRule(ConfigGray gray, String clientIp, String lane) {
+        String expr = gray.getGrayRuleExpr() == null ? "" : gray.getGrayRuleExpr().trim();
+        if (expr.isEmpty()) return false;
+        String ip = clientIp == null ? "" : clientIp.trim();
+        String ln = lane == null ? "" : lane.trim().toLowerCase();
+        if ("PERCENTAGE".equalsIgnoreCase(gray.getGrayRuleType()) || expr.toLowerCase().startsWith("percentage:")) {
+            try {
+                int pct = Integer.parseInt(expr.replaceAll("[^0-9]", ""));
+                String seed = !ip.isEmpty() ? ip : (!ln.isEmpty() ? ln : "anon");
+                return RegistryFeatureFlagStore.computeBucket(gray.getDataId(), seed) < Math.max(0, Math.min(100, pct));
+            } catch (Exception e) {
+                return false;
+            }
+        }
+        for (String tok : expr.split("[,;\\s]+")) {
+            String t = tok.trim();
+            if (t.isEmpty()) continue;
+            if (t.equals("*")) return true;
+            if (!ip.isEmpty() && (t.equals(ip) || t.equalsIgnoreCase("ip:" + ip))) return true;
+            if (!ln.isEmpty() && (t.equalsIgnoreCase(ln) || t.equalsIgnoreCase("lane:" + ln) || t.equalsIgnoreCase("tag:" + ln))) return true;
+        }
+        return false;
     }
 
     public ConfigEntry.Item getConfig(String namespaceId, String groupName, String dataId) {

@@ -73,6 +73,38 @@
       </div>
     </section>
 
+    <!-- v2.0 新一代控制面四维能力快览带 -->
+    <section class="v2-hub-band stagger-in" style="animation-delay: 30ms">
+      <button class="v2-hub-tile" @click="$emit('navigate', { tab: 'aiMesh' })">
+        <div class="reg-tile violet"><el-icon><MagicStick /></el-icon></div>
+        <div class="v2-meta">
+          <div class="v2-title">AI / MCP & A2A 资产平面</div>
+          <div class="v2-sub mono">{{ fmt(data?.aiAssetCount) }} 项资产 · 内置 MCP Server</div>
+        </div>
+      </button>
+      <button class="v2-hub-tile" @click="$emit('navigate', { tab: 'governance' })">
+        <div class="reg-tile blue"><el-icon><Connection /></el-icon></div>
+        <div class="v2-meta">
+          <div class="v2-title">OpenFeature 特性开关</div>
+          <div class="v2-sub mono">{{ fmt(data?.featureFlagCount) }} 个开关 · SHA-256 灰度分桶</div>
+        </div>
+      </button>
+      <button class="v2-hub-tile" @click="$emit('navigate', { tab: 'governance' })">
+        <div class="reg-tile cyan"><el-icon><Connection /></el-icon></div>
+        <div class="v2-meta">
+          <div class="v2-title">流量策略 · Envoy xDS v3</div>
+          <div class="v2-sub mono">{{ fmt(data?.trafficPolicyCount) }} 条策略 · CDS/EDS/RDS</div>
+        </div>
+      </button>
+      <button class="v2-hub-tile" @click="$emit('navigate', { tab: 'topology' })">
+        <div class="reg-tile green"><el-icon><FolderOpened /></el-icon></div>
+        <div class="v2-meta">
+          <div class="v2-title">全域拓扑 · 爆炸半径 · SVID</div>
+          <div class="v2-sub mono">CA {{ data?.pqcSpiffeCa?.dsaKeyId || 'ML-DSA-65' }} · 时间机器</div>
+        </div>
+      </button>
+    </section>
+
     <!-- 集群在线成员拓扑（点击卡片可查看节点明细） -->
     <section class="reg-card stagger-in" style="animation-delay: 50ms" v-if="data?.clusterNodes?.length">
       <div class="section-head">
@@ -304,7 +336,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'refresh'): void
-  (e: 'navigate', payload: { tab: 'services' | 'frontend' | 'configs' | 'security'; namespaceId?: string; keyword?: string }): void
+  (e: 'navigate', payload: { tab: 'services' | 'frontend' | 'aiMesh' | 'configs' | 'governance' | 'topology' | 'security'; namespaceId?: string; keyword?: string }): void
 }>()
 
 const nsDialogVisible = ref(false)
@@ -413,6 +445,58 @@ async function removeNamespace(namespaceId: string) {
   display: flex;
   flex-direction: column;
   gap: 18px;
+}
+
+.v2-hub-band {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.v2-hub-tile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  text-align: left;
+  cursor: pointer;
+  background: var(--reg-surface);
+  border: 1px solid var(--reg-line);
+  border-radius: 14px;
+  box-shadow: var(--reg-shadow-subtle);
+  transition: transform 180ms cubic-bezier(0.22, 0.61, 0.36, 1), border-color 180ms ease-out, box-shadow 180ms ease-out;
+  &:hover {
+    transform: translateY(-2px);
+    border-color: rgba(43, 69, 197, 0.32);
+    box-shadow: var(--reg-shadow-raised);
+  }
+}
+
+.v2-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.v2-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--reg-ink);
+}
+
+.v2-sub {
+  font-size: 11.5px;
+  color: var(--reg-ink-mute);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 1100px) {
+  .v2-hub-band {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .command-banner {

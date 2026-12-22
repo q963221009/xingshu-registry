@@ -42,6 +42,9 @@ public final class ConfigEntry {
         private String updateBy;
         private LocalDateTime updateTime;
         private int watcherCount;
+        private boolean hasGray;
+        private boolean grayHit;
+        private String grayName;
     }
 
     @Data

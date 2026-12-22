@@ -1,16 +1,18 @@
 <div align="center">
 
-# XingShu Registry (星枢)
+# XingShu Registry v2.0 (星枢)
 
-**High-Concurrency gRPC Service Registry, Post-Quantum Encrypted Config Center & Micro-Frontend Governance Platform**
+**Next-Generation Quantum-Safe Cloud-Native & AI Control Plane Hub (Services · Micro-Frontends · AI MCP/A2A · Post-Quantum Config · OpenFeature · Envoy xDS v3 · PQC-SPIFFE CA)**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Version](https://img.shields.io/badge/Release-v2.0.0-2b45c5.svg)](CHANGELOG.md)
 [![Java](https://img.shields.io/badge/Java-21%2B%20%7C%20JDK%2025%20LTS-orange.svg)](https://adoptium.net/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1.3-brightgreen.svg)](https://spring.io/projects/spring-boot)
 [![gRPC](https://img.shields.io/badge/gRPC-HTTP%2F2%20Bidi%20Stream-244c5a.svg)](https://grpc.io/)
 [![Post-Quantum](https://img.shields.io/badge/NIST%20PQC-ML--KEM--768%20%2B%20ML--DSA--65-6f42c1.svg)](docs/05-security-and-strict-pqc.md)
+[![MCP & xDS](https://img.shields.io/badge/Control%20Plane-MCP%20%2B%20A2A%20%2B%20Envoy%20xDS%20v3-0f766e.svg)](docs/09-nextgen-hub-v2.md)
 
-[简体中文](README.md) · [Documentation](docs/) · [Security Policy](SECURITY.md)
+[简体中文](README.md) · [v2.0 Architecture Guide](docs/09-nextgen-hub-v2.md) · [Documentation](docs/) · [Security Policy](SECURITY.md)
 
 </div>
 
@@ -18,18 +20,17 @@
 
 ## Overview
 
-**XingShu Registry** is a standalone, zero-business-dependency infrastructure platform designed for **1,000–10,000+ microservice instances** and **multi-surface frontend applications** (micro-frontends, web portals, H5, mini-programs).
+**XingShu Registry v2.0** evolves beyond traditional service registries into a **standalone, zero-business-dependency Quantum-Safe Cloud-Native & AI Control Plane Hub** built for microservices, micro-frontends, and AI agent networks.
 
-### Key Features
+### Key Capabilities
 
-- **10,000+ Instance Lock-Free Memory Engine**: Microsecond lock-free read snapshots, pre-serialized zero-copy broadcasts, `180ms` push coalescing against rolling-update storms, and `30%` fail-open empty-push protection.
-- **Native gRPC HTTP/2 Bidirectional Streaming (`:9009`)**: Instant deregistration on disconnect, on-demand service subscription, and ~120B config change push signals.
-- **End-to-End NIST Post-Quantum Security**:
-  - Control-plane transport tunnel powered by **NIST FIPS 203 `ML-KEM-768`** + **NIST FIPS 204 `ML-DSA-65`** + `HKDF-SHA3-256` + `AES-256-GCM` with per-request 12B nonce anti-replay (`STRICT_PQC_ONLY` rejects plaintext with HTTP `426`).
-  - Encrypted-at-rest configuration storage using `enc:pqc1:` hybrid quantum-resistant envelopes bound to `(namespace, group, dataId)` AAD.
-- **Stateless Dynamic HA Cluster (No Raft Overhead)**: Adaptive `AUTO / STANDALONE / CLUSTER` modes, dedicated heartbeat thread (`5s / 45s TTL`), Redis Stream owner-verified anti-split-brain sync, and `20s` anti-entropy reconciliation.
-- **Unified Frontend & Micro-Frontend Registry**: First-class governance for qiankun micro-apps, standalone web portals, and H5 apps with virtual-thread health probes (with SSRF protection), canary tenant manifests, and upstream microservice topology linking.
-- **Spring Boot 4 & Spring Cloud 2025 Starter (`dwl-registry-starter`)**: Drop-in `DiscoveryClient`, `ReactiveDiscoveryClient`, `ConfigDataLoader`, and local atomic disk snapshot failover.
+- **Quad-Plane Asset Registry**: Unified governance for **10,000+ microservice instances** (lock-free snapshots, `180ms` push coalescing, `30%` fail-open protection), **Micro-Frontends / Web / H5**, **AI MCP Servers / A2A Agents / Model Endpoints** (real MCP JSON-RPC `tools/list` & A2A `agent-card.json` probing with SSRF guard), and **Post-Quantum Encrypted Configs**.
+- **Config Dual-Track Gray Release & Spring `@RefreshScope` Hot Reload**: IP / Lane / Percentage canary configs, one-click promotion, live per-watcher MD5 drift matrix, plus native Spring Boot 4 `EnvironmentChangeEvent` hot-reloading and `@RegistryConfigListener`.
+- **CNCF OpenFeature Feature Flags & Real-Time Envoy xDS v3**: Multi-variant conditional flags with deterministic `SHA-256` bucketing; traffic policies (`ROUTE / RATE_LIMIT / CIRCUIT_BREAKER / FAULT_INJECTION`) live-compiled to standard **Envoy xDS v3 (`CDS/EDS/RDS`)** snapshots.
+- **4-Plane Topology, Blast Radius Simulation & Time-Machine**: Interactive cross-plane dependency graph with pre-change BFS blast-radius scoring, immutable event sourcing timeline, and **CloudEvents 1.0** export.
+- **End-to-End NIST Post-Quantum Security + PQC-SPIFFE CA**: `ML-KEM-768` + `ML-DSA-65` + `AES-256-GCM` control-plane tunnel (`STRICT_PQC_ONLY`), `enc:pqc1:` config storage, and built-in **ML-DSA-65 SPIFFE Workload CA** (`XSPQC1.*`) with cluster-wide millisecond revocation.
+- **AI-Native Self-Hosted MCP Server**: Exposes 7 standard JSON-RPC 2.0 MCP tools on `/v1/ops/mcp` & `/v1/data/mcp` so Claude, Cursor, OpenCode, or SRE agents can safely inspect cluster state and run blast-radius simulations.
+- **Cloud-Native Packaging**: Includes Docker Compose templates, Kubernetes 3-node HA manifests, **Helm Chart** (`deploy/helm/xingshu-registry/`), **Grafana Dashboard**, and multi-arch GHCR Release workflow.
 
 ## Quick Start (Docker Compose)
 
