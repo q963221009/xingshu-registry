@@ -224,6 +224,59 @@ class RegistrySlimCoreAndContextTest {
         }
     }
 
+    @Test
+    void grayLifecycle_deleteCleansGray_andSessionRebindHasNoStaleEviction() {
+        RegistryProperties props = new RegistryProperties();
+        props.setClusterSyncEnabled(false);
+        ObjectMapper mapper = new ObjectMapper();
+        RegistryMetrics metrics = new RegistryMetrics();
+        PushCoalescer coalescer = new PushCoalescer(props, metrics);
+        try {
+            RegistryInstanceStore instances = new RegistryInstanceStore(props, metrics, coalescer, mapper);
+            RegistryWsSessionHub sessionHub = new RegistryWsSessionHub(instances, coalescer, metrics, mapper);
+            RegistryClusterSync clusterSync = new RegistryClusterSync(props, instances, sessionHub, mapper, emptyProvider());
+            RegistryConfigStore configs = new RegistryConfigStore(props, metrics, sessionHub, clusterSync, emptyProvider());
+
+            // 1. 灰度发布 -> 正式读取返回副本(hasGray=true)不污染 L1 缓存 -> 停止灰度后 hasGray 立即恢复 false
+            configs.publishConfig("prod", "DEFAULT_GROUP", "svc.yml", "mode: stable\n", "yaml", "", "init", "admin");
+            configs.publishGrayConfig("prod", "DEFAULT_GROUP", "svc.yml", "canary", "IP_OR_LANE", "lane:canary",
+                    "mode: canary\n", "yaml", "admin", false);
+
+            var baseline = configs.getConfigForClient("prod", "DEFAULT_GROUP", "svc.yml", "10.0.0.1", "");
+            assertTrue(baseline.isHasGray());
+            assertFalse(baseline.isGrayHit());
+            // L1 缓存本身未被原地污染
+            assertFalse(configs.getConfig("prod", "DEFAULT_GROUP", "svc.yml").isHasGray());
+
+            configs.stopGrayConfig("prod", "DEFAULT_GROUP", "svc.yml");
+            var afterStop = configs.getConfigForClient("prod", "DEFAULT_GROUP", "svc.yml", "10.0.0.1", "canary");
+            assertFalse(afterStop.isHasGray());
+            assertEquals("mode: stable\n", afterStop.getContent());
+
+            // 2. 删除正式配置时同步清理活跃灰度，避免幽灵灰度继续下发
+            configs.publishGrayConfig("prod", "DEFAULT_GROUP", "svc.yml", "canary", "IP_OR_LANE", "lane:canary",
+                    "mode: ghost\n", "yaml", "admin", false);
+            assertTrue(configs.deleteConfig("prod", "DEFAULT_GROUP", "svc.yml", "admin"));
+            assertNull(configs.getGrayConfig("prod", "DEFAULT_GROUP", "svc.yml"));
+            assertNull(configs.getConfigForClient("prod", "DEFAULT_GROUP", "svc.yml", "10.0.0.1", "canary"));
+
+            // 3. 实例换新 sessionId 重连后，旧 session 断开不会误摘且 sessionIndex 无空集合残留
+            instances.register(RegistryInstance.builder()
+                    .namespaceId("prod").groupName("DEFAULT_GROUP").serviceName("svc-a")
+                    .ip("10.0.0.8").port(8080).sessionId("sess-1").build(), false);
+            instances.register(RegistryInstance.builder()
+                    .namespaceId("prod").groupName("DEFAULT_GROUP").serviceName("svc-a")
+                    .ip("10.0.0.8").port(8080).sessionId("sess-2").build(), false);
+            assertEquals(0, instances.deregisterBySession("sess-1"));
+            assertEquals(1, instances.getSnapshot("prod", "DEFAULT_GROUP", "svc-a", true).getHealthyCount());
+            @SuppressWarnings("unchecked")
+            var idx = (Map<String, ?>) ReflectionTestUtils.getField(instances, "sessionIndex");
+            assertFalse(idx.containsKey("sess-1"));
+        } finally {
+            coalescer.shutdown();
+        }
+    }
+
     private static <T> ObjectProvider<T> emptyProvider() {
         return new ObjectProvider<>() {
             @Override public T getObject() throws BeansException { return null; }

@@ -146,4 +146,52 @@ class DwlPlatformAdapterTest {
         assertEquals("dwl-system", batch.get(0).get("targetService"));
         assertEquals("FEIGN", batch.get(0).get("protocol"));
     }
+
+    @Test
+    void routePriority_filterAutoLane_andTraceBucketCap() throws Exception {
+        DwlRegistryClientProperties props = new DwlRegistryClientProperties();
+        props.setServiceName("dwl-order");
+        props.setTraceTelemetryEnabled(true);
+
+        // 1. 校验 priority 升序优先匹配
+        DwlTrafficGovernanceEngine engine = new DwlTrafficGovernanceEngine(null, props, new ObjectMapper());
+        engine.updatePoliciesSnapshot(List.of(
+                Map.of(
+                        "policyCode", "low-prio",
+                        "policyType", "ROUTE",
+                        "serviceName", "dwl-order",
+                        "priority", 50,
+                        "enabled", true,
+                        "specJson", "{\"headerName\":\"X-Env\",\"headerValue\":\"vip\",\"targetLane\":\"slow-lane\"}"
+                ),
+                Map.of(
+                        "policyCode", "high-prio",
+                        "policyType", "ROUTE",
+                        "serviceName", "dwl-order",
+                        "priority", 5,
+                        "enabled", true,
+                        "specJson", "{\"headerName\":\"X-Env\",\"headerValue\":\"vip\",\"targetLane\":\"vip-lane\"}"
+                )
+        ));
+        assertTrue(engine.hasRouteRules());
+        assertEquals("vip-lane", engine.resolveEffectiveLane("dwl-order", "", Map.of("X-Env", "vip"), "u1"));
+
+        // 2. 校验 DwlLaneServletFilter 在无显式 X-Xingshu-Lane 时自动应用 governanceEngine
+        DwlTraceEdgeReporter reporter = new DwlTraceEdgeReporter(null, props);
+        DwlLaneServletFilter filter = new DwlLaneServletFilter(props, engine, reporter);
+        AtomicReference<String> seenLane = new AtomicReference<>("");
+        MockHttpServletRequest req = new MockHttpServletRequest("GET", "/orders");
+        req.addHeader("X-Env", "vip");
+        MockHttpServletResponse resp = new MockHttpServletResponse();
+        filter.doFilter(req, resp, (r, s) -> seenLane.set(DwlLaneContextHolder.getLane()));
+        assertEquals("vip-lane", seenLane.get());
+        assertEquals("vip-lane", resp.getHeader(DwlLaneContextHolder.HEADER_LANE));
+        assertEquals("", DwlLaneContextHolder.getLane());
+
+        // 3. 校验调用边聚合桶上限保护（<= 2048）
+        for (int i = 0; i < 2200; i++) {
+            reporter.recordEdge("svc-" + i, "target-svc", "SERVICE", "HTTP", 5, false, "");
+        }
+        assertTrue(reporter.pendingBucketCount() <= 2048);
+    }
 }

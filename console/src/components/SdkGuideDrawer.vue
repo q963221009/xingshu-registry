@@ -123,7 +123,7 @@
       <!-- Tab 4: HTTP & gRPC -->
       <div v-else-if="activeTab === 'protocol'" class="guide-pane">
         <p class="pane-desc">
-          所有数据面接口均需携带请求头 <code class="mono">X-Dwl-Registry-Token: &lt;YOUR_TOKEN&gt;</code>，公网 Ingress 必须禁止暴露 <code class="mono">/v1/data/**</code>。
+          所有数据面接口均需携带请求头 <code class="mono">X-Registry-Token: &lt;YOUR_TOKEN&gt;</code>，公网 Ingress 必须禁止暴露 <code class="mono">/v1/data/**</code>。
         </p>
         <el-table :data="apiRows" size="small" stripe>
           <el-table-column prop="method" label="方法" width="84">
@@ -137,11 +137,11 @@
 
         <div class="snippet-block" style="margin-top: 14px">
           <div class="sb-head">
-            <span>gRPC 双向流帧协议（/dwl.registry.v1.RegistryStream/Connect）</span>
+            <span>gRPC 双向流帧协议（/dwl.registry.v1.RegistryStreamService/Connect）</span>
           </div>
           <pre class="code-box mono"><code>上行帧 (Client → Server)：REGISTER | HEARTBEAT | DEREGISTER | SUBSCRIBE | CONFIG_WATCH
 下行帧 (Server → Client)：PUSH_SERVICE | PUSH_CONFIG | ACK
-鉴权 Header：x-dwl-registry-token: &lt;YOUR_TOKEN&gt;</code></pre>
+鉴权 Header：x-registry-token: &lt;YOUR_TOKEN&gt;</code></pre>
         </div>
       </div>
 
@@ -289,14 +289,14 @@ const formatRows = [
 ]
 
 const manifestCurl = computed(
-  () => `curl -fsS -H "X-Dwl-Registry-Token: <YOUR_TOKEN>" \\
+  () => `curl -fsS -H "X-Registry-Token: <YOUR_TOKEN>" \\
   "${httpAddr.value}/v1/data/frontend/manifest?namespaceId=${ns.value}&appType=QIANKUN_MICRO_APP"`
 )
 
 const aiRegisterCurl = computed(
   () => `curl -fsS -X POST "${httpAddr.value}/v1/data/ai/register?probeNow=true" \\
   -H "Content-Type: application/json" \\
-  -H "X-Dwl-Registry-Token: <YOUR_TOKEN>" \\
+  -H "X-Registry-Token: <YOUR_TOKEN>" \\
   -d '{"namespaceId":"${ns.value}","assetCode":"demo-mcp","assetName":"Demo MCP","assetType":"MCP_HTTP","endpointUrl":"http://${serviceName.value}:8080/mcp"}'`
 )
 

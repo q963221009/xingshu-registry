@@ -193,8 +193,8 @@ public void inspectAndPublish() {
 | `xml` | `.xml` | **禁用 DOCTYPE / 外部实体防 XXE**；属性与节点展平为点分键，同时保留 `dwl.registry.raw.<dataId>` |
 | `toml` | `.toml` | 轻量零依赖解析（支持 `[section]`、数组、数字、布尔与 `#` 注释） |
 | `ini` | `.ini` / `.conf` | 支持 `[section]`、`;`/`#` 注释，展平为 `section.key` |
-| `html` | `.html` / `.htm` | 安全封装 `content` 与 `dwl.registry.raw.<dataId>` |
-| `text` | `.txt` | 安全封装 `content` 与 `dwl.registry.raw.<dataId>` |
+| `html` | `.html` / `.htm` | 安全封装 `dwl.registry.raw.<dataId>`（避免多份文本配置键冲突） |
+| `text` | `.txt` | 安全封装 `dwl.registry.raw.<dataId>`（避免多份文本配置键冲突） |
 
 ### 4.2 `spring.config.import` 多空间与分组参数
 
@@ -261,7 +261,7 @@ public void run(String tenantId, String userId) {
 ## 第 6 章：全链路泳道染色与流量路由
 
 1. **后端泳道标记**：设置 `dwl.registry.lane: canary`（环境变量 `APP_LANE=canary`），实例自动携带 `metadata.lane=canary`。
-2. **入站透传**：Servlet 应用自动装配 `DwlLaneServletFilter`，提取 `X-Xingshu-Lane` 与 `X-Caller-Service` 写入 `DwlLaneContextHolder`。
+2. **入站透传**：Servlet 应用自动装配 `DwlLaneServletFilter`，提取 `X-Xingshu-Lane` 与 `X-Xingshu-Caller` 写入 `DwlLaneContextHolder`。
 3. **出站透传**：存在 `feign-core` 时自动装配 `DwlRegistryFeignInterceptor`，将泳道与调用方透传至下游。
 4. **前端联动**：浏览器侧通过 `?lane=canary` 写入 `sessionStorage`，全局 `fetch` 拦截器自动附加 `X-Xingshu-Lane` 请求头。
 5. **策略治理**：在控制台 `服务` → 点击任意服务 → 右侧上下文抽屉 → `泳道路由` 页签配置权重、Header 与泳道规则，SDK 每 15s 自动同步生效。
@@ -281,7 +281,7 @@ public void run(String tenantId, String userId) {
 ### 8.1 拉取微前端灰度 Manifest
 
 ```bash
-curl -fsS -H "X-Dwl-Registry-Token: <YOUR_TOKEN>" \
+curl -fsS -H "X-Registry-Token: <YOUR_TOKEN>" \
   "http://dwl-registry:9008/v1/data/frontend/manifest?namespaceId=prod&appType=QIANKUN_MICRO_APP&tenantCode=t001"
 ```
 
@@ -290,7 +290,7 @@ curl -fsS -H "X-Dwl-Registry-Token: <YOUR_TOKEN>" \
 ```bash
 curl -fsS -X POST "http://dwl-registry:9008/v1/data/ai/register?probeNow=true" \
   -H "Content-Type: application/json" \
-  -H "X-Dwl-Registry-Token: <YOUR_TOKEN>" \
+  -H "X-Registry-Token: <YOUR_TOKEN>" \
   -d '{
     "namespaceId": "prod",
     "assetCode": "finance-mcp",
@@ -304,7 +304,7 @@ curl -fsS -X POST "http://dwl-registry:9008/v1/data/ai/register?probeNow=true" \
 ### 8.3 发现 AI / MCP 资产
 
 ```bash
-curl -fsS -H "X-Dwl-Registry-Token: <YOUR_TOKEN>" \
+curl -fsS -H "X-Registry-Token: <YOUR_TOKEN>" \
   "http://dwl-registry:9008/v1/data/ai/discover?namespaceId=prod&assetType=MCP_HTTP"
 ```
 
@@ -312,7 +312,7 @@ curl -fsS -H "X-Dwl-Registry-Token: <YOUR_TOKEN>" \
 
 ## 第 9 章：多语言接入（Go / Python / curl）
 
-数据面 `/v1/data/**` 统一使用 JSON 包络（`{code, message, data}`）与请求头 `X-Dwl-Registry-Token: <YOUR_TOKEN>`。
+数据面 `/v1/data/**` 统一使用 JSON 包络（`{code, message, data}`）与请求头 `X-Registry-Token: <YOUR_TOKEN>`。
 
 ### 9.1 Python 示例（注册 + 拉取配置 + 特性开关）
 
@@ -320,7 +320,7 @@ curl -fsS -H "X-Dwl-Registry-Token: <YOUR_TOKEN>" \
 import requests
 
 BASE = "http://dwl-registry:9008"
-HEADERS = {"X-Dwl-Registry-Token": "<YOUR_TOKEN>"}
+HEADERS = {"X-Registry-Token": "<YOUR_TOKEN>"}
 
 # 1. 注册实例
 requests.post(f"{BASE}/v1/data/instances/register", headers=HEADERS, json={
@@ -356,8 +356,8 @@ print(flag["data"]["value"])
 
 ### 9.2 gRPC 双向流帧协议（非 Java 长连）
 
-- **Endpoint**：`/dwl.registry.v1.RegistryStream/Connect`（UTF-8 JSON 字节帧）
-- **Metadata 鉴权头**：`x-dwl-registry-token: <YOUR_TOKEN>`
+- **Endpoint**：`/dwl.registry.v1.RegistryStreamService/Connect`（UTF-8 JSON 字节帧）
+- **Metadata 鉴权头**：`x-registry-token: <YOUR_TOKEN>`
 - **上行帧**：`REGISTER` / `HEARTBEAT` / `DEREGISTER` / `SUBSCRIBE` / `CONFIG_WATCH`
 - **下行帧**：`PUSH_SERVICE` / `PUSH_CONFIG` / `ACK`
 

@@ -14,6 +14,9 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.MDC;
 
 import java.io.IOException;
+import java.util.Enumeration;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * 星枢零侵入 Servlet 泳道上下文与服务间调用链边采集过滤器。
@@ -48,9 +51,15 @@ public class DwlLaneServletFilter implements Filter {
         int status = 200;
 
         try {
-            if (lane != null && !lane.isBlank()) {
-                DwlLaneContextHolder.setLane(lane.trim());
-                resp.setHeader(DwlLaneContextHolder.HEADER_LANE, lane.trim());
+            String effectiveLane = (lane != null && !lane.isBlank()) ? lane.trim() : "";
+            if (effectiveLane.isEmpty() && governanceEngine != null && governanceEngine.hasRouteRules() && !selfService.isEmpty()) {
+                Map<String, String> headerMap = collectHeaders(req);
+                String targetingKey = firstNonBlank(req.getHeader("X-Tenant-Id"), req.getHeader("X-User-Id"), req.getRemoteAddr());
+                effectiveLane = governanceEngine.resolveEffectiveLane(selfService, "", headerMap, targetingKey);
+            }
+            if (effectiveLane != null && !effectiveLane.isBlank()) {
+                DwlLaneContextHolder.setLane(effectiveLane);
+                resp.setHeader(DwlLaneContextHolder.HEADER_LANE, effectiveLane);
             }
             chain.doFilter(request, response);
             status = resp.getStatus();
@@ -73,5 +82,25 @@ public class DwlLaneServletFilter implements Filter {
                 }
             }
         }
+    }
+
+    private static Map<String, String> collectHeaders(HttpServletRequest req) {
+        Map<String, String> map = new LinkedHashMap<>();
+        Enumeration<String> names = req.getHeaderNames();
+        if (names == null) return map;
+        while (names.hasMoreElements()) {
+            String name = names.nextElement();
+            if (name != null) {
+                map.put(name, req.getHeader(name));
+            }
+        }
+        return map;
+    }
+
+    private static String firstNonBlank(String... candidates) {
+        for (String c : candidates) {
+            if (c != null && !c.isBlank()) return c.trim();
+        }
+        return "";
     }
 }

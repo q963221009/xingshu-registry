@@ -118,10 +118,10 @@ public final class DwlConfigPropertySourceParser {
             }
             case "html", "text" -> {
                 Map<String, Object> map = new LinkedHashMap<>();
-                map.put("content", text);
-                if (dataId != null && !dataId.isBlank()) {
-                    map.put("dwl.registry.raw." + dataId.trim(), text);
-                }
+                String rawKey = (dataId != null && !dataId.isBlank())
+                        ? "dwl.registry.raw." + dataId.trim()
+                        : "dwl.registry.raw.content";
+                map.put(rawKey, text);
                 yield List.of(new MapPropertySource(sourceName, map));
             }
             default -> {
@@ -205,6 +205,7 @@ public final class DwlConfigPropertySourceParser {
      */
     static Map<String, Object> parseToml(String text) {
         Map<String, Object> out = new LinkedHashMap<>();
+        Map<String, Integer> arrayTableCounts = new LinkedHashMap<>();
         String section = "";
         String[] lines = text.split("\\r?\\n");
         for (String rawLine : lines) {
@@ -214,7 +215,14 @@ public final class DwlConfigPropertySourceParser {
                 String hdr = line;
                 boolean isArrayTable = hdr.startsWith("[[") && hdr.endsWith("]]");
                 hdr = isArrayTable ? hdr.substring(2, hdr.length() - 2).trim() : hdr.substring(1, hdr.length() - 1).trim();
-                section = hdr.replace("\"", "").replace("'", "");
+                String clean = hdr.replace("\"", "").replace("'", "");
+                if (isArrayTable) {
+                    int idx = arrayTableCounts.getOrDefault(clean, 0);
+                    arrayTableCounts.put(clean, idx + 1);
+                    section = clean + "[" + idx + "]";
+                } else {
+                    section = clean;
+                }
                 continue;
             }
             int eq = findUnquotedEquals(line);

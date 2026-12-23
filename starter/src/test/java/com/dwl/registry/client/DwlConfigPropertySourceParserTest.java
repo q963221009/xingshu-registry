@@ -57,14 +57,22 @@ class DwlConfigPropertySourceParserTest {
         String htmlText = "<!doctype html><html><body>hello</body></html>";
         List<PropertySource<?>> html = DwlConfigPropertySourceParser.parse(
                 "s:html", "notice.html", "html", htmlText);
-        assertEquals(htmlText, html.get(0).getProperty("content"));
         assertEquals(htmlText, html.get(0).getProperty("dwl.registry.raw.notice.html"));
+        assertNull(html.get(0).getProperty("content"));
 
-        // 8. TEXT
+        // 8. TEXT（多份文本配置互不覆盖）
         String plain = "line-1\nline-2";
         List<PropertySource<?>> text = DwlConfigPropertySourceParser.parse(
                 "s:text", "banner.txt", "text", plain);
-        assertEquals(plain, text.get(0).getProperty("content"));
+        assertEquals(plain, text.get(0).getProperty("dwl.registry.raw.banner.txt"));
+        assertNull(text.get(0).getProperty("content"));
+
+        // 9. TOML [[array-of-tables]] 多条目索引不覆盖
+        List<PropertySource<?>> tomlArr = DwlConfigPropertySourceParser.parse(
+                "s:tomlArr", "cluster.toml", "toml",
+                "[[servers]]\nhost = \"n1\"\n[[servers]]\nhost = \"n2\"\n");
+        assertEquals("n1", tomlArr.get(0).getProperty("servers[0].host"));
+        assertEquals("n2", tomlArr.get(0).getProperty("servers[1].host"));
     }
 
     @Test

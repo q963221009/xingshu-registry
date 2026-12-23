@@ -420,7 +420,7 @@
                     配置
                   </el-button>
                   <el-popconfirm
-                    v-if="canWrite && !['public', 'prod'].includes(ns.namespaceId)"
+                    v-if="canWrite && !['public', 'dev', 'prod'].includes(ns.namespaceId)"
                     :title="`确认删除空间 ${ns.namespaceId}？`"
                     @confirm="deleteNs(ns.namespaceId)"
                   >
@@ -432,8 +432,8 @@
               </div>
 
               <div class="ns-bar-track" :title="`服务 ${ns.serviceCount} 个 · 配置 ${ns.configCount} 项`">
-                <div class="ns-bar-seg green" :style="{ width: `${nsBarWidth(ns.serviceCount)}%` }" />
-                <div class="ns-bar-seg blue" :style="{ width: `${nsBarWidth(ns.configCount)}%` }" />
+                <div class="ns-bar-seg green" :style="{ width: `${nsBarWidths(ns).svc}%` }" />
+                <div class="ns-bar-seg blue" :style="{ width: `${nsBarWidths(ns).cfg}%` }" />
               </div>
 
               <div class="ns-foot">
@@ -652,7 +652,11 @@ const RING_CIRCUMFERENCE = 2 * Math.PI * 33
 const STREAM_PALETTE = ['#3a5bf8', '#0891b2', '#7c3aed', '#16a34a', '#d97706', '#0284c7']
 
 const nodeDialogVisible = ref(false)
-const selectedNode = ref<ClusterNodeItem | null>(null)
+const selectedNodeId = ref('')
+const selectedNode = computed<ClusterNodeItem | null>(() => {
+  if (!selectedNodeId.value) return null
+  return clusterNodesList.value.find((n) => n.nodeId === selectedNodeId.value) || null
+})
 const nsVisible = ref(false)
 const savingNs = ref(false)
 const nsForm = reactive({ namespaceId: '', namespaceName: '', description: '' })
@@ -836,9 +840,15 @@ function nsEnvTone(id: string) {
   return 'violet'
 }
 
-function nsBarWidth(count: number) {
-  if (!count || count <= 0) return 0
-  return Math.max(3, Math.round((count / maxNsAssets.value) * 100))
+function nsBarWidths(ns: NamespaceItem) {
+  const svc = Math.max(0, ns.serviceCount || 0)
+  const cfg = Math.max(0, ns.configCount || 0)
+  const sum = svc + cfg
+  if (sum <= 0) return { svc: 0, cfg: 0 }
+  const totalPct = Math.min(100, Math.round((sum / maxNsAssets.value) * 100))
+  const svcPct = svc > 0 ? Math.max(2, Math.round((svc / sum) * totalPct)) : 0
+  const cfgPct = cfg > 0 ? Math.max(0, totalPct - svcPct) : 0
+  return { svc: Math.min(100, svcPct), cfg: Math.min(100 - Math.min(100, svcPct), cfgPct) }
 }
 
 function riskDotClass(level?: string) {
@@ -910,7 +920,7 @@ function formatRelativeTime(raw?: string) {
 }
 
 function openNodeDetail(node: ClusterNodeItem) {
-  selectedNode.value = node
+  selectedNodeId.value = node.nodeId
   nodeDialogVisible.value = true
 }
 

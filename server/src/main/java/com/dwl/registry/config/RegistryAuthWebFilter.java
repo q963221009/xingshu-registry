@@ -20,6 +20,7 @@ import reactor.core.publisher.Mono;
 import tools.jackson.databind.ObjectMapper;
 
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Duration;
 
 @Component
@@ -142,7 +143,11 @@ public class RegistryAuthWebFilter implements WebFilter {
             String required = props.getClientToken();
             String got = exchange.getRequest().getHeaders().getFirst("X-Registry-Token");
             if (required != null && !required.isBlank()) {
-                if (!required.equals(got)) {
+                boolean tokenMatched = got != null && MessageDigest.isEqual(
+                        required.getBytes(StandardCharsets.UTF_8),
+                        got.getBytes(StandardCharsets.UTF_8)
+                );
+                if (!tokenMatched) {
                     return reject(exchange, HttpStatus.UNAUTHORIZED, 401, "缺少或无效的 X-Registry-Token");
                 }
             }
@@ -201,7 +206,8 @@ public class RegistryAuthWebFilter implements WebFilter {
         try {
             body = mapper.writeValueAsBytes(RegistryResult.fail(bizCode, msg));
         } catch (Exception e) {
-            body = ("{\"code\":" + bizCode + ",\"message\":\"" + msg + "\"}")
+            String safeMsg = msg == null ? "" : msg.replace("\\", "\\\\").replace("\"", "\\\"");
+            body = ("{\"code\":" + bizCode + ",\"message\":\"" + safeMsg + "\"}")
                     .getBytes(StandardCharsets.UTF_8);
         }
         return resp.writeWith(Mono.just(resp.bufferFactory().wrap(body)));

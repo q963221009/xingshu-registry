@@ -26,6 +26,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Pattern;
 
@@ -59,10 +60,12 @@ public class RegistryConfigStore {
             .expireAfterWrite(Duration.ofMinutes(10))
             .build();
 
+    private static final int MAX_MEM_HISTORY_PER_KEY = 200;
+
     /** 无库降级内存存储（供离线/单元测试无缝运行） */
     private final ConcurrentHashMap<String, ConfigEntry.Item> memConfigs = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, ConfigGray> memGrayConfigs = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<String, List<ConfigEntry.History>> memHistory = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, CopyOnWriteArrayList<ConfigEntry.History>> memHistory = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, ConfigEntry.Namespace> memNamespaces = new ConcurrentHashMap<>();
     private final AtomicLong memIdGen = new AtomicLong(1000L);
 
@@ -220,8 +223,27 @@ public class RegistryConfigStore {
                     .build();
         }
         if (formal != null && gray != null && gray.isEnabled()) {
-            formal.setHasGray(true);
-            formal.setGrayName(gray.getGrayName());
+            // 返回浅拷贝，避免并发原地修改 l1Cache 中的共享实例导致灰度标记陈旧或竞态
+            return ConfigEntry.Item.builder()
+                    .id(formal.getId())
+                    .namespaceId(formal.getNamespaceId())
+                    .groupName(formal.getGroupName())
+                    .dataId(formal.getDataId())
+                    .content(formal.getContent())
+                    .contentType(formal.getContentType())
+                    .md5(formal.getMd5())
+                    .revision(formal.getRevision())
+                    .encrypted(formal.isEncrypted())
+                    .description(formal.getDescription())
+                    .grayRules(formal.getGrayRules())
+                    .hasGray(true)
+                    .grayHit(false)
+                    .grayName(gray.getGrayName())
+                    .createBy(formal.getCreateBy())
+                    .createTime(formal.getCreateTime())
+                    .updateBy(formal.getUpdateBy())
+                    .updateTime(formal.getUpdateTime())
+                    .build();
         }
         return formal;
     }
@@ -265,6 +287,7 @@ public class RegistryConfigStore {
                     .content(body).contentType(type).md5(md5).encrypted(usePqc).enabled(true)
                     .operator(op).updateTime(now).build());
         }
+        l1Cache.invalidate(key);
         sessionHub.broadcastConfigChanged(ns, grp, did, md5, 0L);
         clusterSync.publishConfigChanged(ns, grp, did, md5, 0L);
         return getGrayConfig(ns, grp, did);
@@ -308,6 +331,7 @@ public class RegistryConfigStore {
                 ? jdbcTemplate.update("DELETE FROM dwl_registry.reg_config_gray WHERE namespace_id=? AND group_name=? AND data_id=?", ns, grp, did) > 0
                 : memGrayConfigs.remove(key) != null;
         if (ok) {
+            l1Cache.invalidate(key);
             ConfigEntry.Item formal = getConfig(ns, grp, did);
             if (formal != null) {
                 sessionHub.broadcastConfigChanged(ns, grp, did, formal.getMd5(), formal.getRevision());
@@ -429,7 +453,9 @@ public class RegistryConfigStore {
                     .updateTime(now)
                     .build();
             memConfigs.put(key, saved);
-            memHistory.computeIfAbsent(key, k -> new ArrayList<>()).add(0, ConfigEntry.History.builder()
+            CopyOnWriteArrayList<ConfigEntry.History> histList =
+                    memHistory.computeIfAbsent(key, k -> new CopyOnWriteArrayList<>());
+            histList.add(0, ConfigEntry.History.builder()
                     .id(memIdGen.incrementAndGet())
                     .configId(id)
                     .namespaceId(ns)
@@ -445,6 +471,9 @@ public class RegistryConfigStore {
                     .operator(op)
                     .createTime(now)
                     .build());
+            while (histList.size() > MAX_MEM_HISTORY_PER_KEY) {
+                histList.remove(histList.size() - 1);
+            }
         }
 
         l1Cache.put(key, saved);
@@ -465,13 +494,20 @@ public class RegistryConfigStore {
         if (prev == null) return false;
 
         if (dbReady) {
+            // 修复高危安全缺陷：prev 经 L1 缓存返回的是明文，删除写入历史表前若为加密配置必须重新 PQC 密封落库
+            String historyContent = (prev.isEncrypted() && authService != null)
+                    ? authService.pqcEnvelope().seal(prev.getContent(), key)
+                    : prev.getContent();
             jdbcTemplate.update(
                     "INSERT INTO dwl_registry.reg_config_history (config_id, namespace_id, group_name, data_id, content, content_type, md5, revision, encrypted, op_type, change_summary, operator) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-                    prev.getId(), ns, grp, did, prev.getContent(), prev.getContentType(), prev.getMd5(), prev.getRevision(), prev.isEncrypted(), "DELETE", "删除配置", op
+                    prev.getId(), ns, grp, did, historyContent, prev.getContentType(), prev.getMd5(), prev.getRevision(), prev.isEncrypted(), "DELETE", "删除配置", op
             );
             jdbcTemplate.update("DELETE FROM dwl_registry.reg_config WHERE namespace_id=? AND group_name=? AND data_id=?", ns, grp, did);
+            // 同步清理可能残留的活跃灰度记录，避免正式配置删除后幽灵灰度继续下发
+            jdbcTemplate.update("DELETE FROM dwl_registry.reg_config_gray WHERE namespace_id=? AND group_name=? AND data_id=?", ns, grp, did);
         } else {
             memConfigs.remove(key);
+            memGrayConfigs.remove(key);
         }
         l1Cache.invalidate(key);
         sessionHub.broadcastConfigChanged(ns, grp, did, "", prev.getRevision() + 1L);
@@ -566,7 +602,10 @@ public class RegistryConfigStore {
                     ns, grp, did, cap
             );
         }
-        List<ConfigEntry.History> hist = memHistory.getOrDefault(ConfigEntry.buildConfigKey(ns, grp, did), List.of());
+        List<ConfigEntry.History> hist = memHistory.get(ConfigEntry.buildConfigKey(ns, grp, did));
+        if (hist == null || hist.isEmpty()) {
+            return List.of();
+        }
         return hist.subList(0, Math.min(cap, hist.size()));
     }
 
@@ -673,21 +712,25 @@ public class RegistryConfigStore {
 
     private ConfigEntry.Item publishToDb(String ns, String grp, String did, String storedContent, String type,
                                          String md5, String desc, String summary, String operator, String opType, boolean encrypted) {
-        ConfigEntry.Item prev = queryDbConfig(ns, grp, did);
-        long rev = prev == null ? 1L : prev.getRevision() + 1L;
-        if (prev == null) {
-            jdbcTemplate.update(
-                    "INSERT INTO dwl_registry.reg_config (namespace_id, group_name, data_id, content, content_type, md5, revision, encrypted, description, create_by, update_by) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                    ns, grp, did, storedContent, type, md5, rev, encrypted, desc, operator, operator
-            );
-        } else {
-            jdbcTemplate.update(
-                    "UPDATE dwl_registry.reg_config SET content=?, content_type=?, md5=?, revision=?, encrypted=?, description=?, update_by=?, update_time=CURRENT_TIMESTAMP WHERE id=?",
-                    storedContent, type, md5, rev, encrypted, desc.isEmpty() ? prev.getDescription() : desc, operator, prev.getId()
-            );
-        }
+        // 原子 UPSERT 消除并发首次发布时的唯一键冲突竞态
+        jdbcTemplate.update("""
+                INSERT INTO dwl_registry.reg_config
+                    (namespace_id, group_name, data_id, content, content_type, md5, revision, encrypted, description, create_by, update_by)
+                VALUES (?,?,?,?,?,?,1,?,?,?,?)
+                ON CONFLICT (namespace_id, group_name, data_id) DO UPDATE SET
+                    content=EXCLUDED.content,
+                    content_type=EXCLUDED.content_type,
+                    md5=EXCLUDED.md5,
+                    revision=dwl_registry.reg_config.revision + 1,
+                    encrypted=EXCLUDED.encrypted,
+                    description=CASE WHEN EXCLUDED.description <> '' THEN EXCLUDED.description ELSE dwl_registry.reg_config.description END,
+                    update_by=EXCLUDED.update_by,
+                    update_time=CURRENT_TIMESTAMP""",
+                ns, grp, did, storedContent, type, md5, encrypted, desc, operator, operator
+        );
         ConfigEntry.Item current = queryDbConfig(ns, grp, did);
         long cid = current != null && current.getId() != null ? current.getId() : 0L;
+        long rev = current != null ? current.getRevision() : 1L;
         jdbcTemplate.update(
                 "INSERT INTO dwl_registry.reg_config_history (config_id, namespace_id, group_name, data_id, content, content_type, md5, revision, encrypted, op_type, change_summary, operator) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                 cid, ns, grp, did, storedContent, type, md5, rev, encrypted, opType, summary, operator

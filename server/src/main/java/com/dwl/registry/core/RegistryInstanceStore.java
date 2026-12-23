@@ -137,6 +137,10 @@ public class RegistryInstanceStore {
                 .build();
 
         bucket.instances.put(instanceId, saved);
+        if (prev != null && prev.getSessionId() != null && !prev.getSessionId().isBlank()
+                && !prev.getSessionId().equals(saved.getSessionId())) {
+            removeSessionIndexRef(prev.getSessionId(), new InstanceRef(serviceKey, instanceId));
+        }
         if (saved.getSessionId() != null && !saved.getSessionId().isBlank()) {
             sessionIndex.computeIfAbsent(saved.getSessionId(), k -> ConcurrentHashMap.newKeySet())
                     .add(new InstanceRef(serviceKey, instanceId));
@@ -225,10 +229,7 @@ public class RegistryInstanceStore {
             return false;
         }
         if (removed.getSessionId() != null) {
-            Set<InstanceRef> refs = sessionIndex.get(removed.getSessionId());
-            if (refs != null) {
-                refs.remove(new InstanceRef(serviceKey, instanceId));
-            }
+            removeSessionIndexRef(removed.getSessionId(), new InstanceRef(serviceKey, instanceId));
         }
         metrics.incDeregister();
         rebuildSnapshot(bucket);
@@ -278,21 +279,50 @@ public class RegistryInstanceStore {
         if (inst == null) {
             return null;
         }
-        if (enabled != null) {
-            inst.setEnabled(enabled);
-        }
-        if (weight != null && weight >= 0d && weight <= 1000d) {
-            inst.setWeight(weight);
-        }
-        if (metadata != null) {
-            inst.setMetadata(new LinkedHashMap<>(metadata));
-        }
+        boolean newEnabled = enabled != null ? enabled : inst.isEnabled();
+        double newWeight = (weight != null && weight >= 0d && weight <= 1000d) ? weight : inst.getWeight();
+        Map<String, String> newMetadata = metadata != null
+                ? new LinkedHashMap<>(metadata)
+                : (inst.getMetadata() != null ? new LinkedHashMap<>(inst.getMetadata()) : new LinkedHashMap<>());
+        // 构造不可变风格新副本原子替换，避免并发修改正在被无锁快照读取的实例对象
+        RegistryInstance updated = RegistryInstance.builder()
+                .namespaceId(inst.getNamespaceId())
+                .groupName(inst.getGroupName())
+                .serviceName(inst.getServiceName())
+                .instanceId(inst.getInstanceId())
+                .ip(inst.getIp())
+                .port(inst.getPort())
+                .weight(newWeight)
+                .healthy(inst.isHealthy())
+                .enabled(newEnabled)
+                .ephemeral(inst.isEphemeral())
+                .clusterName(inst.getClusterName())
+                .metadata(newMetadata)
+                .registeredAtMs(inst.getRegisteredAtMs())
+                .lastBeatMs(inst.getLastBeatMs())
+                .sessionId(inst.getSessionId())
+                .ownerNodeId(inst.getOwnerNodeId())
+                .build();
+        bucket.instances.put(instanceId, updated);
         rebuildSnapshot(bucket);
         pushCoalescer.scheduleServicePush(serviceKey);
         if (clusterUpsertHook != null) {
-            clusterUpsertHook.accept(serviceKey, inst);
+            clusterUpsertHook.accept(serviceKey, updated);
         }
-        return inst;
+        return updated;
+    }
+
+    private void removeSessionIndexRef(String sessionId, InstanceRef ref) {
+        if (sessionId == null || sessionId.isBlank()) {
+            return;
+        }
+        Set<InstanceRef> refs = sessionIndex.get(sessionId);
+        if (refs != null) {
+            refs.remove(ref);
+            if (refs.isEmpty()) {
+                sessionIndex.remove(sessionId, refs);
+            }
+        }
     }
 
     /**

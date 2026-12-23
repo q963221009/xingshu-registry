@@ -13,8 +13,8 @@ XingShu Registry v2.1 围绕 **轻量、实用、抗量子** 原则，收敛聚�
 
 ## gRPC 双向流帧协议
 
-- **Method**：`/dwl.registry.v1.RegistryStream/Connect`（UTF-8 JSON 帧）
-- **Metadata**：`x-dwl-registry-token: <YOUR_TOKEN>`
+- **Method**：`/dwl.registry.v1.RegistryStreamService/Connect`（UTF-8 JSON 帧）
+- **Metadata**：`x-registry-token: <YOUR_TOKEN>`
 - **上行帧**：`REGISTER` / `HEARTBEAT` / `DEREGISTER` / `SUBSCRIBE` / `CONFIG_WATCH`
 - **下行帧**：`PUSH_SERVICE` / `PUSH_CONFIG` / `ACK`
 

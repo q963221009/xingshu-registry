@@ -25,6 +25,8 @@ import java.util.concurrent.atomic.AtomicReference;
 public class DwlTraceEdgeReporter implements AutoCloseable {
 
     private static final Logger log = LoggerFactory.getLogger(DwlTraceEdgeReporter.class);
+    /** 聚合桶基数上限，避免异常高基数或网络长期中断导致内存无界增长 */
+    static final int MAX_BUCKETS = 2_048;
 
     public record EdgeKey(String sourceService, String targetService, String targetPlane, String protocol) {}
 
@@ -93,6 +95,14 @@ public class DwlTraceEdgeReporter implements AutoCloseable {
         String proto = protoRaw.isEmpty() ? "HTTP" : protoRaw;
 
         EdgeKey key = new EdgeKey(src, dst, plane, proto);
+        EdgeAcc existing = buckets.get(key);
+        if (existing != null) {
+            existing.record(latencyMs, error, traceId);
+            return;
+        }
+        if (buckets.size() >= MAX_BUCKETS) {
+            return;
+        }
         buckets.computeIfAbsent(key, k -> new EdgeAcc()).record(latencyMs, error, traceId);
     }
 

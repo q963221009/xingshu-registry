@@ -1,6 +1,8 @@
 package com.dwl.registry.client.core;
 
 import com.dwl.registry.client.model.DwlRegistryModels;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -20,6 +22,8 @@ import java.util.Map;
  * 轻量 HTTP 数据面辅助客户端（用于冷启动 ConfigData 拉取、60s MD5 对账与服务列表兜底）。
  */
 public class DwlRegistryHttpClient {
+
+    private static final Logger log = LoggerFactory.getLogger(DwlRegistryHttpClient.class);
 
     private final List<String> baseUrls;
     private final String token;
@@ -268,6 +272,10 @@ public class DwlRegistryHttpClient {
                         .GET();
                 if (!token.isBlank()) req.header("X-Registry-Token", token);
                 HttpResponse<String> resp = http.send(req.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                if (resp.statusCode() == 401 || resp.statusCode() == 403) {
+                    log.warn("[DWL-REG-SDK][HTTP] GET {} 鉴权被拒绝 (HTTP {})，请核对 dwl.registry.token 配置", pathAndQuery, resp.statusCode());
+                    return null;
+                }
                 if (resp.statusCode() != 200) continue;
                 JsonNode root = mapper.readTree(resp.body());
                 if (root.path("code").asInt(0) == 200) return root.path("data");
@@ -291,6 +299,10 @@ public class DwlRegistryHttpClient {
                         .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8));
                 if (!token.isBlank()) req.header("X-Registry-Token", token);
                 HttpResponse<String> resp = http.send(req.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                if (resp.statusCode() == 401 || resp.statusCode() == 403) {
+                    log.warn("[DWL-REG-SDK][HTTP] POST {} 鉴权被拒绝 (HTTP {})，请核对 dwl.registry.token 配置", path, resp.statusCode());
+                    return null;
+                }
                 if (resp.statusCode() == 200) return mapper.readTree(resp.body());
             } catch (Exception ignored) {
             }
