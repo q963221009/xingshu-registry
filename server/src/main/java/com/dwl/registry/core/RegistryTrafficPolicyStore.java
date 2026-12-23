@@ -39,22 +39,33 @@ public class RegistryTrafficPolicyStore {
 
     private final RegistryProperties props;
     private final RegistryInstanceStore instanceStore;
-    private final RegistryTimelineStore timelineStore;
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
 
     private volatile boolean dbReady = false;
     private final ConcurrentHashMap<String, TrafficPolicy> memPolicies = new ConcurrentHashMap<>();
     private final AtomicLong memIdGen = new AtomicLong(1L);
+    private final java.util.concurrent.CopyOnWriteArrayList<java.util.function.Consumer<String>> changeListeners =
+            new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    public void addChangeListener(java.util.function.Consumer<String> listener) {
+        if (listener != null) changeListeners.add(listener);
+    }
+
+    private void notifyChanged(String ns) {
+        for (var l : changeListeners) {
+            try { l.accept(ns); } catch (Exception e) {
+                log.debug("[DWL-REG][TRAFFIC] 策略变更监听器异常: {}", e.getMessage());
+            }
+        }
+    }
 
     public RegistryTrafficPolicyStore(RegistryProperties props,
                                       RegistryInstanceStore instanceStore,
-                                      ObjectProvider<RegistryTimelineStore> timelineProvider,
                                       ObjectProvider<JdbcTemplate> jdbcProvider,
                                       ObjectMapper mapper) {
         this.props = props;
         this.instanceStore = instanceStore;
-        this.timelineStore = timelineProvider == null ? null : timelineProvider.getIfAvailable();
         this.jdbc = jdbcProvider == null ? null : jdbcProvider.getIfAvailable();
         this.mapper = mapper;
     }
@@ -124,6 +135,7 @@ public class RegistryTrafficPolicyStore {
             TrafficPolicy saved = findByCode(ns, code);
             recordTimeline(ns, "TRAFFIC_POLICY_UPSERT", svc + "/" + code, "HIGH", op,
                     "发布流量策略 [" + type + "] " + name + " -> " + svc + " (v" + saved.getRevision() + ")", saved);
+            notifyChanged(ns);
             return saved;
         }
 
@@ -136,6 +148,7 @@ public class RegistryTrafficPolicyStore {
         memPolicies.put(ns + "@@" + code, saved);
         recordTimeline(ns, "TRAFFIC_POLICY_UPSERT", svc + "/" + code, "HIGH", op,
                 "发布流量策略 [" + type + "] " + name + " -> " + svc + " (v" + saved.getRevision() + ")", saved);
+        notifyChanged(ns);
         return saved;
     }
 
@@ -146,6 +159,7 @@ public class RegistryTrafficPolicyStore {
                 : memPolicies.remove(ns + "@@" + policyCode) != null;
         if (ok) {
             recordTimeline(ns, "TRAFFIC_POLICY_DELETE", policyCode, "WARN", operator, "删除流量策略 " + policyCode, Map.of("policyCode", policyCode));
+            notifyChanged(ns);
         }
         return ok;
     }
@@ -333,9 +347,7 @@ public class RegistryTrafficPolicyStore {
     }
 
     private void recordTimeline(String ns, String type, String target, String sev, String op, String summary, Object snap) {
-        if (timelineStore != null) {
-            timelineStore.record(ns, "TRAFFIC", type, target, sev, op, summary, snap);
-        }
+        // Timeline 已下线，变更审计统一收敛至 RegistryAuditStore
     }
 
     private static String normNs(String ns) { return (ns == null || ns.isBlank()) ? "prod" : ns.trim(); }

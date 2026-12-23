@@ -1,7 +1,6 @@
 <template>
   <div class="starhub-login">
     <!-- 全屏 60fps 实时交互星轨粒子背景 -->
-    <QuantumCanvasBg :density="72" :interactive="true" />
     <div class="ambient-mesh" />
 
     <!-- 顶部通栏：品牌印章 + 实时量子通道状态 -->
@@ -25,7 +24,7 @@
           </svg>
         </div>
         <div>
-          <div class="brand-title">星枢 · XingShu</div>
+          <div class="brand-title">多网联 · 星枢</div>
           <div class="brand-desc">服务注册与配置中心</div>
         </div>
       </div>
@@ -43,7 +42,7 @@
       <section class="hero-showcase">
         <div class="hero-tag">
           <span class="tag-dot" />
-          <span>XingShu Registry · 独立高并发基础设施底座</span>
+          <span>青海多网联 · 独立高并发基础设施底座</span>
         </div>
 
         <h1 class="hero-heading">
@@ -88,15 +87,15 @@
           <div class="panel-top-glow" />
           <div class="panel-head">
             <h2>星枢统一鉴权登录</h2>
-            <p>支持独立运维账号登录，或通过企业应用集成凭证 (AppKey / AppSecret) 认证</p>
+            <p>支持通过应用集成凭证认证，或使用独立应急运维账号登录</p>
           </div>
 
           <div class="auth-mode-tabs">
-            <button type="button" :class="{ active: loginMode === 'local' }" @click="loginMode = 'local'">
-              独立运维账号
-            </button>
             <button type="button" :class="{ active: loginMode === 'integration' }" @click="loginMode = 'integration'">
               应用集成认证
+            </button>
+            <button type="button" :class="{ active: loginMode === 'local' }" @click="loginMode = 'local'">
+              独立运维账号
             </button>
           </div>
 
@@ -106,12 +105,12 @@
               <span class="arrow">→</span>
             </a>
 
-            <div class="or-divider"><span>使用集成应用凭证 (AppKey / AppSecret)</span></div>
+            <div class="or-divider"><span>或使用集成应用凭证 (AppKey / AppSecret)</span></div>
 
             <el-form-item label="集成应用标识 (AppKey)">
               <el-input
                 v-model="intForm.appKey"
-                placeholder="例如 platform_ops"
+                placeholder="例如 dwl_ops_platform"
                 size="large"
                 :prefix-icon="Connection"
               />
@@ -199,7 +198,7 @@
     </main>
 
     <footer class="login-footer">
-      <span>XingShu Registry · 星枢服务注册与配置中心</span>
+      <span>青海多网联信息科技 · 多网联星枢控制中心</span>
       <span class="sep">·</span>
       <span class="mono">gRPC HTTP/2 :9009</span>
       <span class="sep">·</span>
@@ -212,21 +211,20 @@
 import { onMounted, reactive, ref } from 'vue'
 import { Connection, Grid, Key, Loading, Lock, User } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
-import QuantumCanvasBg from './QuantumCanvasBg.vue'
 import { registryApi, setSession, type UserSessionProfile } from '../api/registry'
 import { ensurePqcSession } from '../api/pqcTransport'
 
 const emit = defineEmits<{ (e: 'authenticated', profile: UserSessionProfile): void }>()
 
-const ssoPortalUrl = String((import.meta as any).env?.VITE_SSO_PORTAL_URL || '').trim()
 const loading = ref(false)
-const loginMode = ref<'integration' | 'local'>('local')
+const ssoPortalUrl = String((import.meta as any).env?.VITE_SSO_PORTAL_URL || '').trim()
+const loginMode = ref<'integration' | 'local'>('integration')
 const form = reactive({
   username: 'dwladmin',
   password: '',
 })
 const intForm = reactive({
-  appKey: 'platform_ops',
+  appKey: 'dwl_ops_platform',
   appSecret: '',
   operatorName: '',
 })

@@ -129,15 +129,15 @@ public class RegistryIntegrationService {
                                 sign_alg VARCHAR(32) NOT NULL DEFAULT 'HMAC-SHA256',
                                 allowed_roles VARCHAR(128) NOT NULL DEFAULT 'SUPER_ADMIN,OPERATOR,VIEWER',
                                 allowed_namespaces VARCHAR(512) NOT NULL DEFAULT '*',
-                                allowed_origins VARCHAR(512) NOT NULL DEFAULT '',
+                                allowed_origins VARCHAR(512) NOT NULL DEFAULT 'https://admin.example.com',
                                 status SMALLINT NOT NULL DEFAULT 1,
                                 call_count BIGINT NOT NULL DEFAULT 0,
                                 last_used_at TIMESTAMP(6),
                                 remark VARCHAR(500) NOT NULL DEFAULT '',
-                                bidirectional_enabled BOOLEAN NOT NULL DEFAULT FALSE,
-                                gateway_base_url VARCHAR(256) NOT NULL DEFAULT '',
+                                bidirectional_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+                                gateway_base_url VARCHAR(256) NOT NULL DEFAULT 'https://api.example.com',
                                 gateway_route_prefix VARCHAR(128) NOT NULL DEFAULT '/admin-api/registry-ops',
-                                gateway_app_id VARCHAR(64) NOT NULL DEFAULT 'xingshu-registry-ops',
+                                gateway_app_id VARCHAR(64) NOT NULL DEFAULT 'dwl-registry-ops',
                                 gateway_app_key_enc TEXT NOT NULL DEFAULT '',
                                 gateway_key_prefix VARCHAR(24) NOT NULL DEFAULT '',
                                 create_by VARCHAR(64) NOT NULL DEFAULT 'system',
@@ -146,10 +146,10 @@ public class RegistryIntegrationService {
                                 update_time TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP
                             )""");
                     // 平滑升级存量表结构：幂等补齐双向网关授权列
-                    jdbc.execute("ALTER TABLE dwl_registry.reg_integrated_app ADD COLUMN IF NOT EXISTS bidirectional_enabled BOOLEAN NOT NULL DEFAULT FALSE");
-                    jdbc.execute("ALTER TABLE dwl_registry.reg_integrated_app ADD COLUMN IF NOT EXISTS gateway_base_url VARCHAR(256) NOT NULL DEFAULT ''");
+                    jdbc.execute("ALTER TABLE dwl_registry.reg_integrated_app ADD COLUMN IF NOT EXISTS bidirectional_enabled BOOLEAN NOT NULL DEFAULT TRUE");
+                    jdbc.execute("ALTER TABLE dwl_registry.reg_integrated_app ADD COLUMN IF NOT EXISTS gateway_base_url VARCHAR(256) NOT NULL DEFAULT 'https://api.example.com'");
                     jdbc.execute("ALTER TABLE dwl_registry.reg_integrated_app ADD COLUMN IF NOT EXISTS gateway_route_prefix VARCHAR(128) NOT NULL DEFAULT '/admin-api/registry-ops'");
-                    jdbc.execute("ALTER TABLE dwl_registry.reg_integrated_app ADD COLUMN IF NOT EXISTS gateway_app_id VARCHAR(64) NOT NULL DEFAULT 'xingshu-registry-ops'");
+                    jdbc.execute("ALTER TABLE dwl_registry.reg_integrated_app ADD COLUMN IF NOT EXISTS gateway_app_id VARCHAR(64) NOT NULL DEFAULT 'dwl-registry-ops'");
                     jdbc.execute("ALTER TABLE dwl_registry.reg_integrated_app ADD COLUMN IF NOT EXISTS gateway_app_key_enc TEXT NOT NULL DEFAULT ''");
                     jdbc.execute("ALTER TABLE dwl_registry.reg_integrated_app ADD COLUMN IF NOT EXISTS gateway_key_prefix VARCHAR(24) NOT NULL DEFAULT ''");
                 }
@@ -168,15 +168,16 @@ public class RegistryIntegrationService {
         String secret = props.resolvePlatformIntegrationSecret();
         if (appKey.isEmpty() || secret.isEmpty()) return;
 
-        String gwBase = normalizeUrl(props.getIntegrationGatewayBaseUrl(), "");
+        String gwBase = normalizeUrl(props.getIntegrationGatewayBaseUrl(), "https://api.example.com");
         String gwPrefix = normalizePrefix(props.getIntegrationGatewayRoutePrefix(), "/admin-api/registry-ops");
-        String gwAppId = trim(props.getIntegrationGatewayAppId()).isEmpty() ? "xingshu-registry-ops" : trim(props.getIntegrationGatewayAppId());
+        String gwAppId = trim(props.getIntegrationGatewayAppId()).isEmpty() ? "dwl-registry-ops" : trim(props.getIntegrationGatewayAppId());
         String gwAppKey = props.resolvePlatformGatewayAppKey();
         String gwKeyEnc = gwAppKey.isEmpty() ? "" : envelope.seal(gwAppKey, gwAadOf(appKey));
         String gwKeyPrefix = gwAppKey.isEmpty() ? "" : prefixOf(gwAppKey);
 
         IntegratedApp existing = findByAppKey(appKey);
         if (existing != null) {
+            // 若存量内置记录尚未补齐双向网关 AppKey，自动回填一次默认配对密钥（后续管理员可在界面随时修改/轮换）
             if ((existing.getGatewayAppKeyEnc() == null || existing.getGatewayAppKeyEnc().isBlank()) && !gwKeyEnc.isEmpty()) {
                 if (dbReady) {
                     jdbc.update("""
@@ -199,6 +200,7 @@ public class RegistryIntegrationService {
         String enc = envelope.seal(secret, aadOf(appKey));
         String prefix = prefixOf(secret);
         String origins = trim(props.getIntegrationAllowedOrigins());
+        if (origins.isEmpty()) origins = "https://admin.example.com";
         LocalDateTime now = LocalDateTime.now();
 
         if (dbReady) {
@@ -209,7 +211,7 @@ public class RegistryIntegrationService {
                      create_by, update_by)
                     VALUES (?,?,?,?,?,?,?,?,1,?,TRUE,?,?,?,?,?,?,?)
                     ON CONFLICT (app_key) DO NOTHING""",
-                    appKey, "平台运营管控中心", enc, prefix, "HMAC-SHA256",
+                    appKey, "多网联平台运营管控中心", enc, prefix, "HMAC-SHA256",
                     "SUPER_ADMIN,OPERATOR,VIEWER", "*", origins,
                     "系统内置平台运营管控双向应用集成（集成页全流量经 dwl-gateway，独立访问零依赖）",
                     gwBase, gwPrefix, gwAppId, gwKeyEnc, gwKeyPrefix,
@@ -217,7 +219,7 @@ public class RegistryIntegrationService {
         } else {
             memApps.putIfAbsent(appKey, IntegratedApp.builder()
                     .id(memId.getAndIncrement())
-                    .appKey(appKey).appName("平台运营管控中心")
+                    .appKey(appKey).appName("多网联平台运营管控中心")
                     .appSecretEnc(enc).secretPrefix(prefix).signAlg("HMAC-SHA256")
                     .allowedRoles("SUPER_ADMIN,OPERATOR,VIEWER").allowedNamespaces("*").allowedOrigins(origins)
                     .status(1).callCount(0L)

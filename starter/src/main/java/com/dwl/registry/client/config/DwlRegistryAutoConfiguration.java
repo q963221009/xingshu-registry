@@ -1,7 +1,11 @@
 package com.dwl.registry.client.config;
 
 import com.dwl.registry.client.configdata.DwlRegistryConfigRefresher;
+import com.dwl.registry.client.core.DwlOpenFeatureClient;
 import com.dwl.registry.client.core.DwlRegistryGrpcClient;
+import com.dwl.registry.client.core.DwlTraceEdgeReporter;
+import com.dwl.registry.client.core.DwlTrafficGovernanceEngine;
+import com.dwl.registry.client.core.DwlTrafficRouter;
 import com.dwl.registry.client.discovery.DwlDiscoveryClient;
 import com.dwl.registry.client.discovery.DwlReactiveDiscoveryClient;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -57,5 +61,31 @@ public class DwlRegistryAutoConfiguration {
                                                                  DwlRegistryGrpcClient client,
                                                                  DwlRegistryClientProperties props) {
         return new DwlRegistryConfigRefresher(environment, publisher, client, props);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public DwlTrafficRouter dwlTrafficRouter(DwlRegistryGrpcClient client) {
+        return new DwlTrafficRouter(client);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public DwlOpenFeatureClient dwlOpenFeatureClient(DwlRegistryGrpcClient client) {
+        return new DwlOpenFeatureClient(client);
+    }
+
+    @Bean(initMethod = "start", destroyMethod = "close")
+    @ConditionalOnMissingBean
+    public DwlTraceEdgeReporter dwlTraceEdgeReporter(DwlRegistryGrpcClient client, DwlRegistryClientProperties props) {
+        return new DwlTraceEdgeReporter(client, props);
+    }
+
+    @Bean(initMethod = "start", destroyMethod = "close")
+    @ConditionalOnMissingBean
+    public DwlTrafficGovernanceEngine dwlTrafficGovernanceEngine(DwlRegistryGrpcClient client,
+                                                                 DwlRegistryClientProperties props,
+                                                                 org.springframework.beans.factory.ObjectProvider<ObjectMapper> mapperProvider) {
+        return new DwlTrafficGovernanceEngine(client, props, mapperProvider.getIfAvailable(ObjectMapper::new));
     }
 }

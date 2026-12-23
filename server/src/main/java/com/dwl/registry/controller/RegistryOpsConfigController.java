@@ -235,7 +235,7 @@ public class RegistryOpsConfigController {
         return RegistryResult.ok(Map.of("deleted", deleted));
     }
 
-    // ==================== v2.0 配置灰度双轨发布与实时监听一致性矩阵 ====================
+    // ==================== v1.0.1 配置灰度双轨发布与实时监听一致性矩阵 ====================
 
     @GetMapping("/gray")
     public RegistryResult<com.dwl.registry.model.HubModels.ConfigGray> getGray(

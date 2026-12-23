@@ -169,39 +169,39 @@ class RegistrySecurityAndFrontendTest {
         try {
             RegistryInstanceStore instStore = new RegistryInstanceStore(props, metrics, coalescer, new ObjectMapper());
             instStore.register(RegistryInstance.builder()
-                    .namespaceId("prod").groupName("DEFAULT_GROUP").serviceName("ai-service")
+                    .namespaceId("prod").groupName("DEFAULT_GROUP").serviceName("dwl-ai")
                     .ip("10.244.1.8").port(9006).build(), false);
 
             RegistryFrontendStore feStore = new RegistryFrontendStore(props, instStore, emptyProvider());
             int seeded = feStore.seedDwlPanoramicCatalog("prod", "rootadmin");
-            assertEquals(6, seeded);
+            assertEquals(18, seeded);
 
-            // 给 app-ai 配置灰度版本（按 tenant:vip01 命中）
-            FrontendApp ai = feStore.findByCode("prod", "app-ai");
+            // 给 dwl_app-ai 配置灰度版本（按 tenant:vip01 命中）
+            FrontendApp ai = feStore.findByCode("prod", "dwl_app-ai");
             assertNotNull(ai);
             feStore.upsert(ai.toBuilder()
-                    .version("v1.0.0")
-                    .grayVersion("v1.0.1-canary")
-                    .grayEntryUrl("/app-ai-canary/")
+                    .version("v20261216-0001")
+                    .grayVersion("v20261216-canary")
+                    .grayEntryUrl("/dwl_app-ai-canary/")
                     .grayRules("tenant:vip01,demo")
                     .build(), "rootadmin");
 
             // 校验关联后端微服务拓扑联动
             List<FrontendApp> list = feStore.listApps("prod", "QIANKUN_MICRO_APP", "app-ai");
             assertEquals(1, list.size());
-            assertTrue(list.get(0).getUpstreamSummary().contains("ai-service(1/1)"));
+            assertTrue(list.get(0).getUpstreamSummary().contains("dwl-ai(1/1)"));
 
             // 校验灰度 Manifest 动态路由
             List<Map<String, Object>> normal = feStore.resolveManifest("prod", "QIANKUN_MICRO_APP", "normal_t");
-            Map<String, Object> normalAi = normal.stream().filter(m -> "app-ai".equals(m.get("appCode"))).findFirst().orElseThrow();
+            Map<String, Object> normalAi = normal.stream().filter(m -> "dwl_app-ai".equals(m.get("appCode"))).findFirst().orElseThrow();
             assertEquals(false, normalAi.get("grayHit"));
-            assertEquals("/app-ai/", normalAi.get("entryUrl"));
+            assertEquals("/dwl_app-ai/", normalAi.get("entryUrl"));
 
             List<Map<String, Object>> canary = feStore.resolveManifest("prod", "QIANKUN_MICRO_APP", "vip01");
-            Map<String, Object> canaryAi = canary.stream().filter(m -> "app-ai".equals(m.get("appCode"))).findFirst().orElseThrow();
+            Map<String, Object> canaryAi = canary.stream().filter(m -> "dwl_app-ai".equals(m.get("appCode"))).findFirst().orElseThrow();
             assertEquals(true, canaryAi.get("grayHit"));
-            assertEquals("/app-ai-canary/", canaryAi.get("entryUrl"));
-            assertEquals("v1.0.1-canary", canaryAi.get("version"));
+            assertEquals("/dwl_app-ai-canary/", canaryAi.get("entryUrl"));
+            assertEquals("v20261216-canary", canaryAi.get("version"));
 
             // 校验 SSRF 云元数据地址拦截
             assertThrows(IllegalArgumentException.class, () -> feStore.upsert(FrontendApp.builder()
@@ -218,8 +218,7 @@ class RegistrySecurityAndFrontendTest {
         RegistryProperties props = new RegistryProperties();
         props.setAdminJwtSecret("integration-test-jwt-secret-32bytes!");
         props.setClientToken("cluster-client-token-xyz");
-        props.setIntegrationPlatformAppKey("platform_ops");
-        props.setIntegrationGatewayAppId("xingshu-registry-ops");
+        props.setIntegrationPlatformAppKey("dwl_ops_platform");
 
         RegistryAuditStore audit = new RegistryAuditStore(props, emptyProvider());
         RegistryUserStore users = new RegistryUserStore(props, emptyProvider(), emptyProvider());
@@ -246,27 +245,27 @@ class RegistrySecurityAndFrontendTest {
                 secret, "POST", "/v1/integration/sso/ticket", ts, nonce, body);
 
         Map<String, Object> issued = integration.issueSsoTicket(
-                "platform_ops", ts, nonce, sig, body, "platform_admin", "平台超管", "SUPER_ADMIN", "*",
-                "xingshu-registry-ops", "10.0.0.10");
+                "dwl_ops_platform", ts, nonce, sig, body, "platform_admin", "平台超管", "SUPER_ADMIN", "*",
+                "dwl-registry-ops", "10.0.0.10");
         String ticket = String.valueOf(issued.get("ticket"));
         assertTrue(ticket.startsWith("DWLSST_"));
         assertEquals(true, issued.get("bidirectionalEnabled"));
-        assertEquals("xingshu-registry-ops", issued.get("gatewayAppId"));
+        assertEquals("dwl-registry-ops", issued.get("gatewayAppId"));
         assertNotNull(issued.get("gatewayAppKey"));
-        assertTrue(integration.verifyGatewayBinding("platform_ops", "xingshu-registry-ops"));
-        assertFalse(integration.verifyGatewayBinding("platform_ops", "evil-app-id"));
+        assertTrue(integration.verifyGatewayBinding("dwl_ops_platform", "dwl-registry-ops"));
+        assertFalse(integration.verifyGatewayBinding("dwl_ops_platform", "evil-app-id"));
 
         // 2. 重放相同 Nonce 立即拒绝
         assertThrows(SecurityException.class, () -> integration.issueSsoTicket(
-                "platform_ops", ts, nonce, sig, body, "platform_admin", "平台超管", "SUPER_ADMIN", "*",
-                "xingshu-registry-ops", "10.0.0.10"));
+                "dwl_ops_platform", ts, nonce, sig, body, "platform_admin", "平台超管", "SUPER_ADMIN", "*",
+                "dwl-registry-ops", "10.0.0.10"));
 
         // 2.1 双向网关 AppId 不匹配立即拒绝
         String nonce2 = "nonce-002";
         String sig2 = com.dwl.registry.security.RegistryIntegrationService.computeSignature(
                 secret, "POST", "/v1/integration/sso/ticket", ts, nonce2, body);
         assertThrows(SecurityException.class, () -> integration.issueSsoTicket(
-                "platform_ops", ts, nonce2, sig2, body, "platform_admin", "平台超管", "SUPER_ADMIN", "*",
+                "dwl_ops_platform", ts, nonce2, sig2, body, "platform_admin", "平台超管", "SUPER_ADMIN", "*",
                 "wrong-gw-app", "10.0.0.10"));
 
         // 3. 一次性消费票据（第二次消费返回 null）
@@ -283,11 +282,11 @@ class RegistrySecurityAndFrontendTest {
         var principal = auth.verifyPrincipal(fedToken);
         assertNotNull(principal);
         assertEquals("APP_INTEGRATION", principal.authSource());
-        assertEquals("platform_ops", principal.appKey());
+        assertEquals("dwl_ops_platform", principal.appKey());
         assertEquals("SUPER_ADMIN", principal.roleCode());
 
         // 5. 停用集成应用后，该应用签发的全部联邦令牌立即失效
-        var builtIn = integration.findByAppKey("platform_ops");
+        var builtIn = integration.findByAppKey("dwl_ops_platform");
         integration.updateApp(builtIn.getId(), null, null, null, null, 0, null,
                 null, null, null, null, null, "rootadmin");
         assertNull(auth.verifyPrincipal(fedToken), "停用集成应用后其签发的联邦令牌必须立即失效");

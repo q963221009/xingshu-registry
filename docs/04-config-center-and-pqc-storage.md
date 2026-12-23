@@ -31,7 +31,11 @@
 3. **敏感字段自动脱敏预览**：控制台列表页及只读观察者（`VIEWER`）默认启用 `maskSensitiveText()`，自动识别 `password`/`secret`/`token`/`private-key`/`master-key` 及 JDBC/Redis URI 内嵌口令并替换为 `<REDACTED_BY_DWL_REGISTRY>`；
 4. **批量导入导出与跨命名空间克隆**：支持批量导入本地 YAML/Properties/JSON 备份归档、一键导出 JSON 归档、以及跨命名空间批量克隆（`POST /v1/ops/configs/clone`，支持 `SKIP`/`OVERWRITE` 冲突策略）与批量删除（`POST /v1/ops/configs/batch-delete`）。
 
-## 4. 控制台高阶治理能力
+## 4. 控制台高阶治理能力与 8 种配置格式
+
+- **8 种原生配置格式**：`yaml`、`properties`、`json`、`xml`（禁用 DOCTYPE / 外部实体防 XXE）、`toml`、`ini`、`html`、`text`，服务端校验器、控制台 **CodeMirror 6** 编辑器与 Java SDK `DwlConfigPropertySourceParser` 完全对齐。
+- **发前校验与点击跳转行号**：支持 YAML/JSON/XML/TOML/INI/HTML 语法检查及敏感明文密钥扫描，问题列表支持点击 `L<n>` 直接跳转编辑器对应行号。
+- **双轨灰度与监听者一致性矩阵**：支持按 IP/泳道（`lane:canary,ip:...`）或百分比（`percentage:20`）灰度下发、一键转全量，实时比对每个长连客户端上报的 `appliedMd5` 与服务端 `serverMd5`。
 
 - **全局命名空间与 `Ctrl+K` 快捷检索**：顶栏集成全局命名空间上下文、`Ctrl+K` 命令面板直达、三档列表密度（紧凑/标准/舒适）与可调轮询周期；
 - **专业配置编辑器与真 LCS Diff**：内置实时行号、YAML/JSON/Properties 语法实时校验、JSON 格式化、发前变更 Diff 预览以及支持「仅看差异行」的历史版本 LCS 行级对比；配置列表同步透出实时 `watcherCount` 监听数；

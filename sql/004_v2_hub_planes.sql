@@ -1,15 +1,14 @@
 -- ============================================================================
--- XingShu Registry v2.0 增量表结构：新一代全域控制面枢纽（PostgreSQL 幂等脚本）
+-- XingShu Registry v2.0 精简核心表结构（PostgreSQL 幂等脚本）
 -- 1. 配置灰度双轨表（reg_config_gray）
 -- 2. AI 智能体 / MCP Server / 模型端点统一注册表（reg_ai_asset）
--- 3. CNCF OpenFeature 特性开关与渐进式放量表（reg_feature_flag）
--- 4. 实时流量治理策略表（reg_traffic_policy：泳道路由/限流/熔断/混沌注入）
--- 5. 控制面时间机器不可变事件流（reg_timeline_event）
+-- 3. OpenFeature 特性开关与渐进式放量表（reg_feature_flag）
+-- 4. 实时流量/泳道路由策略表（reg_traffic_policy）
+-- 5. 实测调用链拓扑边表（reg_observed_trace_edge）
 -- ============================================================================
 
 CREATE SCHEMA IF NOT EXISTS dwl_registry;
 
--- 1. 配置灰度发布双轨表
 CREATE TABLE IF NOT EXISTS dwl_registry.reg_config_gray (
     id              BIGSERIAL    PRIMARY KEY,
     namespace_id    VARCHAR(64)  NOT NULL DEFAULT 'public',
@@ -28,7 +27,6 @@ CREATE TABLE IF NOT EXISTS dwl_registry.reg_config_gray (
     CONSTRAINT uk_reg_config_gray UNIQUE (namespace_id, group_name, data_id)
 );
 
--- 2. AI 平面资产统一目录（MCP_HTTP / MCP_SSE / A2A_AGENT / MODEL_ENDPOINT）
 CREATE TABLE IF NOT EXISTS dwl_registry.reg_ai_asset (
     id                BIGSERIAL    PRIMARY KEY,
     namespace_id      VARCHAR(64)  NOT NULL DEFAULT 'prod',
@@ -59,7 +57,6 @@ CREATE TABLE IF NOT EXISTS dwl_registry.reg_ai_asset (
 
 CREATE INDEX IF NOT EXISTS idx_reg_ai_asset_ns_type ON dwl_registry.reg_ai_asset (namespace_id, asset_type, enabled);
 
--- 3. CNCF OpenFeature 特性开关与渐进式放量表
 CREATE TABLE IF NOT EXISTS dwl_registry.reg_feature_flag (
     id               BIGSERIAL    PRIMARY KEY,
     namespace_id     VARCHAR(64)  NOT NULL DEFAULT 'prod',
@@ -81,7 +78,6 @@ CREATE TABLE IF NOT EXISTS dwl_registry.reg_feature_flag (
 
 CREATE INDEX IF NOT EXISTS idx_reg_flag_ns ON dwl_registry.reg_feature_flag (namespace_id, enabled);
 
--- 4. 实时流量治理策略表（ROUTE / RATE_LIMIT / CIRCUIT_BREAKER / FAULT_INJECTION）
 CREATE TABLE IF NOT EXISTS dwl_registry.reg_traffic_policy (
     id             BIGSERIAL    PRIMARY KEY,
     namespace_id   VARCHAR(64)  NOT NULL DEFAULT 'prod',
@@ -101,20 +97,18 @@ CREATE TABLE IF NOT EXISTS dwl_registry.reg_traffic_policy (
 
 CREATE INDEX IF NOT EXISTS idx_reg_traffic_ns_svc ON dwl_registry.reg_traffic_policy (namespace_id, service_name, enabled);
 
--- 5. 控制面时间机器不可变事件流
-CREATE TABLE IF NOT EXISTS dwl_registry.reg_timeline_event (
-    id             BIGSERIAL    PRIMARY KEY,
-    event_id       VARCHAR(64)  NOT NULL UNIQUE,
-    namespace_id   VARCHAR(64)  NOT NULL DEFAULT 'prod',
-    plane          VARCHAR(32)  NOT NULL DEFAULT 'SYSTEM',
-    event_type     VARCHAR(64)  NOT NULL,
-    target_id      VARCHAR(256) NOT NULL DEFAULT '',
-    severity       VARCHAR(16)  NOT NULL DEFAULT 'INFO',
-    operator       VARCHAR(64)  NOT NULL DEFAULT 'system',
-    summary        VARCHAR(500) NOT NULL DEFAULT '',
-    snapshot_json  TEXT         NOT NULL DEFAULT '{}',
-    create_time    TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP
+CREATE TABLE IF NOT EXISTS dwl_registry.reg_observed_trace_edge (
+    id              BIGSERIAL        PRIMARY KEY,
+    namespace_id    VARCHAR(64)      NOT NULL DEFAULT 'prod',
+    source_service  VARCHAR(128)     NOT NULL,
+    target_service  VARCHAR(128)     NOT NULL,
+    target_plane    VARCHAR(32)      NOT NULL DEFAULT 'SERVICE',
+    protocol        VARCHAR(32)      NOT NULL DEFAULT 'HTTP',
+    call_count      BIGINT           NOT NULL DEFAULT 0,
+    error_count     BIGINT           NOT NULL DEFAULT 0,
+    avg_latency_ms  DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+    p95_latency_ms  DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+    last_trace_id   VARCHAR(128)     NOT NULL DEFAULT '',
+    last_seen_time  TIMESTAMP(6)     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uk_reg_observed_trace_edge UNIQUE (namespace_id, source_service, target_service, protocol)
 );
-
-CREATE INDEX IF NOT EXISTS idx_reg_timeline_time ON dwl_registry.reg_timeline_event (create_time DESC);
-CREATE INDEX IF NOT EXISTS idx_reg_timeline_ns_plane ON dwl_registry.reg_timeline_event (namespace_id, plane, create_time DESC);

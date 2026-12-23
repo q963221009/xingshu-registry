@@ -35,7 +35,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * 星枢 v2.0 AI 平面资产注册中心（MCP Server Registry + A2A Agent Directory + Model Endpoint Pool）：
+ * 星枢 v1.0.1 AI 平面资产注册中心（MCP Server Registry + A2A Agent Directory + Model Endpoint Pool）：
  * <ul>
  *   <li>支持 MCP_HTTP / MCP_SSE / A2A_AGENT / MODEL_ENDPOINT 四种 AI 资产统一注册与灰度发布；</li>
  *   <li>真实协议探测：对 MCP Server 执行 JSON-RPC 2.0 {@code initialize + tools/list} 握手自动抽取工具清单；
@@ -53,7 +53,6 @@ public class RegistryAiAssetStore {
 
     private final RegistryProperties props;
     private final RegistryInstanceStore instanceStore;
-    private final RegistryTimelineStore timelineStore;
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
     private final HttpClient httpClient = HttpClient.newBuilder()
@@ -68,14 +67,49 @@ public class RegistryAiAssetStore {
 
     public RegistryAiAssetStore(RegistryProperties props,
                                 RegistryInstanceStore instanceStore,
-                                ObjectProvider<RegistryTimelineStore> timelineProvider,
                                 ObjectProvider<JdbcTemplate> jdbcProvider,
                                 ObjectMapper mapper) {
         this.props = props;
         this.instanceStore = instanceStore;
-        this.timelineStore = timelineProvider == null ? null : timelineProvider.getIfAvailable();
         this.jdbc = jdbcProvider == null ? null : jdbcProvider.getIfAvailable();
         this.mapper = mapper;
+        if (this.instanceStore != null) {
+            this.instanceStore.addRegisterListener(this::autoDiscoverFromInstance);
+        }
+    }
+
+    /**
+     * 零配置 AI 资产自动发现钩子：当注册微服务实例的 metadata 声明 {@code mcpPath} 或 {@code a2aCardPath} 时，
+     * 自动将其注册/同步进 AI 资产平面并绑定上游微服务拓扑。
+     */
+    public void autoDiscoverFromInstance(com.dwl.registry.model.RegistryInstance inst) {
+        if (inst == null || inst.getMetadata() == null || inst.getMetadata().isEmpty()) return;
+        String mcpPath = trim(inst.getMetadata().get("mcpPath"));
+        String a2aPath = trim(inst.getMetadata().get("a2aCardPath"));
+        String scheme = "https".equalsIgnoreCase(trim(inst.getMetadata().get("scheme"))) ? "https" : "http";
+        String baseUrl = scheme + "://" + inst.getIp() + ":" + inst.getPort();
+        if (!mcpPath.isEmpty()) {
+            String p = mcpPath.startsWith("/") ? mcpPath : "/" + mcpPath;
+            upsert(AiAsset.builder()
+                    .namespaceId(inst.getNamespaceId())
+                    .assetCode(inst.getServiceName() + "-mcp")
+                    .assetName(inst.getServiceName() + " 自动发现 MCP Server")
+                    .assetType("MCP_HTTP").protocol("MCP-2025")
+                    .endpointUrl(baseUrl + p).version(trim(inst.getMetadata().get("version")).isEmpty() ? "v1.0.0" : trim(inst.getMetadata().get("version")))
+                    .riskTier("MEDIUM").upstreamServices(inst.getServiceName()).enabled(true)
+                    .description("由服务实例元数据 metadata.mcpPath 自动发现纳管").build(), "auto-discovery");
+        }
+        if (!a2aPath.isEmpty()) {
+            String p = a2aPath.startsWith("/") ? a2aPath : "/" + a2aPath;
+            upsert(AiAsset.builder()
+                    .namespaceId(inst.getNamespaceId())
+                    .assetCode(inst.getServiceName() + "-a2a")
+                    .assetName(inst.getServiceName() + " 自动发现 A2A Agent")
+                    .assetType("A2A_AGENT").protocol("A2A-v1.0")
+                    .endpointUrl(baseUrl + p).version(trim(inst.getMetadata().get("version")).isEmpty() ? "v1.0.0" : trim(inst.getMetadata().get("version")))
+                    .riskTier("MEDIUM").upstreamServices(inst.getServiceName()).enabled(true)
+                    .description("由服务实例元数据 metadata.a2aCardPath 自动发现纳管").build(), "auto-discovery");
+        }
     }
 
     @PostConstruct
@@ -165,7 +199,6 @@ public class RegistryAiAssetStore {
                     capJson, toolsJson, trim(req.getUpstreamServices()), req.isEnabled(),
                     trim(req.getDescription()), op);
             AiAsset saved = enrich(findByCode(ns, code));
-            recordTimeline(ns, "AI_ASSET_UPSERT", code, "INFO", op, "注册/更新 AI 资产 [" + type + "] " + name + " (" + ver + ")", saved);
             return saved;
         }
 
@@ -186,7 +219,6 @@ public class RegistryAiAssetStore {
                 .build();
         memAssets.put(key, saved);
         AiAsset out = enrich(saved);
-        recordTimeline(ns, "AI_ASSET_UPSERT", code, "INFO", op, "注册/更新 AI 资产 [" + type + "] " + name + " (" + ver + ")", out);
         return out;
     }
 
@@ -195,9 +227,6 @@ public class RegistryAiAssetStore {
         boolean removed = dbReady
                 ? jdbc.update("DELETE FROM dwl_registry.reg_ai_asset WHERE namespace_id=? AND asset_code=?", ns, assetCode) > 0
                 : memAssets.remove(ns + "@@" + assetCode) != null;
-        if (removed) {
-            recordTimeline(ns, "AI_ASSET_DELETE", assetCode, "WARN", operator, "删除 AI 资产 " + assetCode, Map.of("assetCode", assetCode));
-        }
         return removed;
     }
 
@@ -303,12 +332,15 @@ public class RegistryAiAssetStore {
         try {
             if ("MCP_HTTP".equals(asset.getAssetType())) {
                 String rpcBody = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{}}";
-                HttpRequest req = HttpRequest.newBuilder(URI.create(asset.getEndpointUrl()))
+                HttpRequest.Builder rb = HttpRequest.newBuilder(URI.create(asset.getEndpointUrl()))
                         .timeout(Duration.ofSeconds(5))
                         .header("Content-Type", "application/json")
-                        .header("Accept", "application/json")
-                        .POST(HttpRequest.BodyPublishers.ofString(rpcBody))
-                        .build();
+                        .header("Accept", "application/json");
+                if (asset.getEndpointUrl().contains("/v1/data/mcp")
+                        && props.getClientToken() != null && !props.getClientToken().isBlank()) {
+                    rb.header("X-Registry-Token", props.getClientToken());
+                }
+                HttpRequest req = rb.POST(HttpRequest.BodyPublishers.ofString(rpcBody)).build();
                 HttpResponse<String> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
                 int latency = (int) (System.currentTimeMillis() - start);
                 if (resp.statusCode() >= 200 && resp.statusCode() < 300) {
@@ -362,24 +394,24 @@ public class RegistryAiAssetStore {
         String ns = normNs(namespaceId);
         List<AiAsset> seeds = List.of(
                 AiAsset.builder().namespaceId(ns).assetCode("xingshu-self-mcp").assetName("星枢内置控制面 MCP Server")
-                        .assetType("MCP_HTTP").protocol("MCP-2025").endpointUrl("http://dwl-registry:9008/v1/data/mcp")
-                        .healthUrl("http://dwl-registry:9008/actuator/health").version("v2.0.0").riskTier("MEDIUM")
+                        .assetType("MCP_HTTP").protocol("MCP-2025").endpointUrl("http://127.0.0.1:9008/v1/data/mcp")
+                        .healthUrl("http://127.0.0.1:9008/actuator/health").version("v1.0.1").riskTier("MEDIUM")
                         .capabilitiesJson("[\"registry.inspect\",\"blast_radius.simulate\",\"flag.evaluate\",\"timeline.replay\"]")
                         .toolsJson("[{\"name\":\"inspect_cluster_overview\",\"risk\":\"READ_ONLY\"},{\"name\":\"simulate_blast_radius\",\"risk\":\"READ_ONLY\"},{\"name\":\"discover_ai_agents_and_mcp\",\"risk\":\"READ_ONLY\"}]")
                         .upstreamServices("dwl-registry").enabled(true)
                         .description("星枢自托管标准 MCP Server，允许 AI 运维智能体安全查询拓扑与爆炸半径").build(),
-                AiAsset.builder().namespaceId(ns).assetCode("agent-sre-commander").assetName("SRE 根因诊断与自愈智能体")
-                        .assetType("A2A_AGENT").protocol("A2A-v1.0").endpointUrl("http://ai-service:9006/.well-known/agent-card.json")
-                        .version("v2.0.0").riskTier("MEDIUM")
-                        .capabilitiesJson("[\"sre.rootcause\",\"k8s.triage\",\"incident.postmortem\"]")
-                        .toolsJson("[]").upstreamServices("ai-service,dwl-registry").enabled(true)
-                        .description("遵循 A2A v1.0 协议的自动化 SRE 运维诊断智能体").build(),
-                AiAsset.builder().namespaceId(ns).assetCode("model-reasoning-primary").assetName("主力推理大模型路由池")
-                        .assetType("MODEL_ENDPOINT").protocol("OpenAI-Compatible").endpointUrl("http://llm-gateway:8000/v1")
-                        .version("v1.0.0").riskTier("LOW")
-                        .capabilitiesJson("[\"chat\",\"function_calling\",\"reasoning\"]")
-                        .toolsJson("[]").upstreamServices("ai-service").enabled(true)
-                        .description("统一纳管推理模型端点健康度、延迟指标与灰度路由").build()
+                AiAsset.builder().namespaceId(ns).assetCode("dwl-ai-a2a-commander").assetName("多网联 AI 多智能体协同总控 (A2A v1.0)")
+                        .assetType("A2A_AGENT").protocol("A2A-v1.0").endpointUrl("http://dwl-ai:9006/.well-known/agent-card.json")
+                        .version("v6.1.0").riskTier("MEDIUM")
+                        .capabilitiesJson("[\"iot.diagnose\",\"irrigation.dispatch\",\"ops.audit\",\"sre.rootcause\"]")
+                        .toolsJson("[]").upstreamServices("dwl-ai,dwl-registry").enabled(true)
+                        .description("DWL 平台 AI 基座 v6.1 标准 A2A 智能体名片，支持实时探测与拓扑联动").build(),
+                AiAsset.builder().namespaceId(ns).assetCode("dwl-ai-gateway-v1").assetName("多网联企业级 AI 虚拟路由网关")
+                        .assetType("MODEL_ENDPOINT").protocol("OpenAI-Compatible").endpointUrl("http://dwl-ai:9006/v1")
+                        .healthUrl("http://dwl-ai:9006/actuator/health").version("v6.1.0").riskTier("LOW")
+                        .capabilitiesJson("[\"dwl-smart\",\"dwl-fast\",\"dwl-vision\",\"rag.hybrid\"]")
+                        .toolsJson("[]").upstreamServices("dwl-ai").enabled(true)
+                        .description("统一纳管平台模型路由组（dwl-smart/dwl-fast/dwl-vision）健康态与延迟").build()
         );
         int cnt = 0;
         for (AiAsset a : seeds) {
@@ -554,9 +586,7 @@ public class RegistryAiAssetStore {
     }
 
     private void recordTimeline(String ns, String type, String target, String sev, String op, String summary, Object snap) {
-        if (timelineStore != null) {
-            timelineStore.record(ns, "AI_ASSET", type, target, sev, op, summary, snap);
-        }
+        // Timeline 已下线，变更审计统一收敛至 RegistryAuditStore
     }
 
     private static String normNs(String ns) {

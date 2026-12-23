@@ -248,6 +248,9 @@ public class RegistryPqcTransportService {
     public long getEncryptedRespCount() { return encryptedRespCount.get(); }
     public String getKemKid() { return kemKid; }
     public String getDsaKid() { return dsaKid; }
+    public String getDsaPublicKeyBase64() {
+        return dsaPubBytes == null ? "" : Base64.getEncoder().encodeToString(dsaPubBytes);
+    }
 
     public byte[] signDsa(byte[] message) {
         try {

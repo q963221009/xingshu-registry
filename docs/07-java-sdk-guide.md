@@ -1,29 +1,32 @@
-# 07 · 客户端 SDK 接入指南（dwl-registry-starter）
+# 07 · 客户端 SDK 接入指南（`xingshu-registry-spring-boot-starter`）
 
-## 1. 概述
+> 完整 11 章实战配置、8 格式示例、多语言接入与 Nacos 迁移指南请参阅：[10 · 全栈详细接入手册](./10-integration-manual.md)。
 
-`dwl-registry-starter` 是零业务依赖的 Spring Boot 4 / Spring Cloud 2025 标准客户端 Starter，原生实现：
+## 1. 直接从 Maven 中央仓库引入（已正式发布）
 
-- **Spring Cloud `DiscoveryClient` & `ReactiveDiscoveryClient`**（无缝对接 OpenFeign、RestClient 与 Spring Cloud Gateway `lb://<service>` 路由）；
-- **Spring Boot 4 `ConfigDataLocationResolver` & `ConfigDataLoader`**（支持 `spring.config.import: optional:dwl-registry:<dataId>` 原生配置导入）；
-- **动态多节点自动发现与故障转移**（支持单节点、逗号多节点列表、以及每 30s 自动拉取 `/v1/data/cluster/nodes` 轮询容灾）；
-- **本地磁盘原子快照容灾（`LocalDiskSnapshotCache`）**（默认落盘 `${user.home}/.dwl-registry-cache`，注册中心全不可达时冷启动仍可兜底恢复服务拓扑与配置）。
+`cn.duowanglian:xingshu-registry-spring-boot-starter:1.1.0` 已发布至 **Maven Central**（`repo1.maven.org`）与阿里云公共镜像（`maven.aliyun.com`），无需额外配置仓库：
 
-## 2. Maven 依赖引入
-
-在仓库根目录执行 `mvn install -pl starter -am -DskipTests` 安装到本地仓库（或发布至私有 Maven 仓）后，在业务服务中引入：
+### Maven
 
 ```xml
 <dependency>
-    <groupId>com.dwl</groupId>
-    <artifactId>dwl-registry-starter</artifactId>
-    <version>1.0.0</version>
+    <groupId>cn.duowanglian</groupId>
+    <artifactId>xingshu-registry-spring-boot-starter</artifactId>
+    <version>1.1.0</version>
 </dependency>
 ```
 
-> **Spring Cloud Gateway 5.0 特别说明**：若接入方为 WebFlux 网关服务，需额外声明 `<artifactId>grpc-netty</artifactId>`（跟随 Spring Boot 4 BOM，不手写 `<version>`）以满足 Gateway 内置 `GrpcSslConfigurer` 的反射检查。
+### Gradle（Kotlin DSL）
 
-## 3. 标准 `application.yml` 配置模板
+```kotlin
+dependencies {
+    implementation("cn.duowanglian:xingshu-registry-spring-boot-starter:1.1.0")
+}
+```
+
+> **Spring Cloud Gateway 5.0 特别说明**：若接入方为 WebFlux 网关服务，需额外声明 `<artifactId>grpc-netty</artifactId>`（跟随 Spring Boot 4 BOM，不手写 `<version>`）以满足 Gateway 内置 `GrpcSslConfigurer` 的类检查。
+
+## 2. 标准 `application.yml` 模板
 
 ```yaml
 server:
@@ -42,10 +45,7 @@ spring:
 dwl:
   registry:
     enabled: ${DWL_REGISTRY_ENABLED:true}
-    # 集群内写 Service 地址；单节点写单个 URL；多节点写逗号分隔列表：
-    # http://10.0.0.1:9008,http://10.0.0.2:9008,http://10.0.0.3:9008
     server-http-addr: ${DWL_REGISTRY_HTTP_ADDR:http://localhost:9008}
-    # 可选多节点 gRPC 列表（host1:9009,host2:9009）；为空时回退 grpc-host:grpc-port
     grpc-addrs: ${DWL_REGISTRY_GRPC_ADDRS:}
     grpc-host: ${DWL_REGISTRY_GRPC_HOST:localhost}
     grpc-port: ${DWL_REGISTRY_GRPC_PORT:9009}
@@ -53,33 +53,39 @@ dwl:
     token: ${DWL_REGISTRY_TOKEN:}
     namespace-id: ${DWL_REGISTRY_NAMESPACE:${SPRING_PROFILES_ACTIVE:dev}}
     group-name: ${DWL_REGISTRY_GROUP:DEFAULT_GROUP}
+    lane: ${APP_LANE:}
+    depends-on: ${APP_DEPENDS_ON:}
 ```
 
-## 4. 编程式配置监听与发布 API
+## 3. 核心能力一览
 
-对于需要动态监听或程序化发布 JSON 快照的业务场景（如 API 网关动态路由快照订阅与发布），直接注入 `ObjectProvider<DwlRegistryGrpcClient>`：
+- **服务注册与发现**：`DiscoveryClient`、`ReactiveDiscoveryClient`、自动集群节点发现、优雅下线、断连即时摘流。
+- **8 种配置格式与热刷新**：`yaml` / `properties` / `json` / `xml`（禁用 DOCTYPE 防 XXE）/ `toml` / `ini` / `html` / `text`，自动驱动 `@RefreshScope`（`EnvironmentChangeEvent`）与 `@RegistryConfigListener`。
+- **双层快照容灾**：内存 + 本地磁盘（`${user.home}/.dwl-registry-cache`）。
+- **OpenFeature 特性开关**：`DwlOpenFeatureClient`（15s 本地缓存，fail-open 安全回落）。
+- **全链路泳道染色与调用链边采集**：`DwlLaneServletFilter` + `DwlRegistryFeignInterceptor` + `DwlTraceEdgeReporter`。
+
+## 4. 编程式 API 示例
 
 ```java
-// 1. 拉取并实时监听配置变更（gRPC 毫秒推送 + 60s MD5 对账双保险）
+// 1. 拉取并监听配置
 ConfigPayload initial = client.getConfig("DEFAULT_GROUP", "gateway-routes.json");
-client.watchConfig("DEFAULT_GROUP", "gateway-routes.json", payload -> {
-    reloadRoutes(payload.getContent());
-});
+client.watchConfig("DEFAULT_GROUP", "gateway-routes.json", payload -> reload(payload.getContent()));
 
-// 2. 集群内数据面发布配置（需携带有效 X-Registry-Token）
-boolean ok = client.publishConfig("DEFAULT_GROUP", dataId, snapshotJson, "json");
+// 2. 发布配置（默认分组）
+boolean ok = client.publishConfig("runtime-rule.json", "{\"qps\":300}", "json");
 
-// 3. 拉取微前端动态 Manifest（支持按租户命中灰度）
+// 3. 声明式监听
+@RegistryConfigListener(dataId = "feature-rules.toml")
+public void onTomlChanged(String content) {
+    // 毫秒推送自动回调
+}
+
+// 4. OpenFeature 本地缓存求值
+boolean enabled = featureClient.getBoolean("order.checkout_v2", userId, Map.of("region", "cn-east"), false);
+
+// 5. 拉取前端微应用灰度 Manifest
 List<Map<String, Object>> manifest = client.fetchFrontendManifest("QIANKUN_MICRO_APP", tenantCode);
 ```
 
-## 5. 关键配置项速查
-
-| 属性键 | 默认值 | 说明 |
-| :--- | :--- | :--- |
-| `dwl.registry.enabled` | `false`（代码默认）/ `true`（业务 YAML） | 总开关；单测设 `false` 时 `ConfigDataLocationResolver` 零网络开销直接跳过 |
-| `dwl.registry.instance-ip` | 自动取 `POD_IP` 或本机 IP | **注意**：刻意命名为 `instance-ip`/`instance-port`，规避 K8s 自动注入 `DWL_REGISTRY_PORT=tcp://...` 冲突 |
-| `dwl.registry.instance-port` | 自动读取 `server.port` | 实例注册端口 |
-| `dwl.registry.heartbeat-interval-ms` | `10000` | gRPC 心跳间隔（ms） |
-| `dwl.registry.config-check-interval-ms` | `60000` | 配置 MD5 定时对账兜底周期（ms） |
-| `dwl.registry.cache-dir` | `${user.home}/.dwl-registry-cache` | 本地磁盘原子快照容灾目录 |
+完整 24 项配置属性说明与常见问题排查见 [10 · 全栈详细接入手册](./10-integration-manual.md)。

@@ -133,7 +133,7 @@ public class RegistryOpsAuthController {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.dwl.registry.core.RegistryTrafficPolicyStore trafficStore;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private com.dwl.registry.security.RegistryPqcSpiffeCaService spiffeCaService;
+    private com.dwl.registry.core.RegistryTraceTopologyService traceTopologyService;
 
     @GetMapping("/overview")
     public RegistryResult<Map<String, Object>> overview() {
@@ -155,11 +155,28 @@ public class RegistryOpsAuthController {
         snap.put("frontendAppCount", frontendStore.countApps());
         snap.put("frontendHealthyCount", frontendStore.countHealthyApps());
         snap.put("aiAssetCount", aiAssetStore == null ? 0 : aiAssetStore.countAssets());
+        long aiHealthyCount = 0;
+        if (aiAssetStore != null) {
+            for (var a : aiAssetStore.listAssets(null, null, null, null)) {
+                if (a.isEnabled() && "HEALTHY".equalsIgnoreCase(a.getHealthStatus())) {
+                    aiHealthyCount++;
+                }
+            }
+        }
+        snap.put("aiHealthyCount", aiHealthyCount);
         snap.put("featureFlagCount", flagStore == null ? 0 : flagStore.listFlags(null, null).size());
         snap.put("trafficPolicyCount", trafficStore == null ? 0 : trafficStore.listPolicies(null, null, null).size());
-        if (spiffeCaService != null) {
-            snap.put("pqcSpiffeCa", spiffeCaService.caStatus());
+        snap.put("observedTraceEdgeCount", traceTopologyService == null ? 0 : traceTopologyService.countEdges());
+        long abnormalSvcCount = 0;
+        for (Map<String, Object> svc : instances.listServices(null, null)) {
+            int total = svc.get("totalCount") instanceof Number n ? n.intValue() : 0;
+            int healthy = svc.get("healthyCount") instanceof Number n ? n.intValue() : 0;
+            boolean prot = Boolean.TRUE.equals(svc.get("protectTriggered"));
+            if (total == 0 || healthy < total || prot) {
+                abnormalSvcCount++;
+            }
         }
+        snap.put("abnormalServiceCount", abnormalSvcCount);
         snap.put("userCount", userStore.countUsers());
         snap.put("encryptedConfigCount", configs.countEncryptedConfigs());
         snap.put("pqcEnabled", true);

@@ -237,7 +237,7 @@ public class RegistryConfigStore {
         String rType = (grayRuleType == null || grayRuleType.isBlank()) ? "IP_OR_LANE" : grayRuleType.trim().toUpperCase();
         String rExpr = grayRuleExpr == null ? "" : grayRuleExpr.trim();
         String body = content == null ? "" : content;
-        String type = (contentType == null || contentType.isBlank()) ? inferContentType(did) : contentType.trim().toLowerCase();
+        String type = normalizeContentType(contentType, did);
         String op = (operator == null || operator.isBlank()) ? "ops-admin" : operator.trim();
         String md5 = md5Hex(body);
         String key = ConfigEntry.buildConfigKey(ns, grp, did);
@@ -394,7 +394,7 @@ public class RegistryConfigStore {
             throw new IllegalArgumentException("dataId 不能为空");
         }
         String body = content == null ? "" : content;
-        String type = (contentType == null || contentType.isBlank()) ? inferContentType(did) : contentType.trim().toLowerCase();
+        String type = normalizeContentType(contentType, did);
         String op = (operator == null || operator.isBlank()) ? "ops-admin" : operator.trim();
         String summary = changeSummary == null ? "" : changeSummary.trim();
         String desc = description == null ? "" : description.trim();
@@ -770,12 +770,34 @@ public class RegistryConfigStore {
         }
     }
 
-    private static String inferContentType(String dataId) {
-        String lower = dataId.toLowerCase();
+    public static String normalizeContentType(String contentType, String dataId) {
+        if (contentType == null || contentType.isBlank()) {
+            return inferContentType(dataId == null ? "" : dataId);
+        }
+        String lower = contentType.trim().toLowerCase(java.util.Locale.ROOT);
+        return switch (lower) {
+            case "yml", "yaml" -> "yaml";
+            case "json" -> "json";
+            case "properties", "prop", "env", "conf", "cfg" -> "properties";
+            case "xml", "xsd", "xsl", "pom" -> "xml";
+            case "toml" -> "toml";
+            case "ini", "cnf" -> "ini";
+            case "html", "htm" -> "html";
+            case "text", "txt", "md", "sh", "sql" -> "text";
+            default -> lower;
+        };
+    }
+
+    public static String inferContentType(String dataId) {
+        String lower = (dataId == null ? "" : dataId).trim().toLowerCase(java.util.Locale.ROOT);
+        if (lower.endsWith(".yml") || lower.endsWith(".yaml")) return "yaml";
         if (lower.endsWith(".json")) return "json";
-        if (lower.endsWith(".properties")) return "properties";
-        if (lower.endsWith(".xml")) return "xml";
-        if (lower.endsWith(".txt")) return "text";
+        if (lower.endsWith(".properties") || lower.endsWith(".env") || lower.endsWith(".conf") || lower.endsWith(".cfg")) return "properties";
+        if (lower.endsWith(".xml") || lower.endsWith(".xsd") || lower.endsWith(".xsl") || lower.endsWith(".pom")) return "xml";
+        if (lower.endsWith(".toml")) return "toml";
+        if (lower.endsWith(".ini") || lower.endsWith(".cnf")) return "ini";
+        if (lower.endsWith(".html") || lower.endsWith(".htm")) return "html";
+        if (lower.endsWith(".txt") || lower.endsWith(".text") || lower.endsWith(".md") || lower.endsWith(".sh") || lower.endsWith(".sql")) return "text";
         return "yaml";
     }
 

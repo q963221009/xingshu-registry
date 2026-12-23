@@ -129,7 +129,7 @@ public class RegistryAuthWebFilter implements WebFilter {
                 return reject(exchange, HttpStatus.FORBIDDEN, 403, "仅超级管理员可访问用户与应用集成授权管理");
             }
             if (path.startsWith("/v1/ops/audit") && !principal.canWrite()) {
-                return reject(exchange, HttpStatus.FORBIDDEN, 403, "只读观察者无权查看安全审计日志");
+                return reject(exchange, HttpStatus.FORBIDDEN, 403, "只读观察者无权查看审计日志");
             }
             if (!path.startsWith("/v1/ops/auth/") && method != HttpMethod.GET
                     && !isReadOnlyPostQuery(path) && !principal.canWrite()) {
@@ -140,8 +140,8 @@ public class RegistryAuthWebFilter implements WebFilter {
 
         if (path.startsWith("/v1/data/")) {
             String required = props.getClientToken();
+            String got = exchange.getRequest().getHeaders().getFirst("X-Registry-Token");
             if (required != null && !required.isBlank()) {
-                String got = exchange.getRequest().getHeaders().getFirst("X-Registry-Token");
                 if (!required.equals(got)) {
                     return reject(exchange, HttpStatus.UNAUTHORIZED, 401, "缺少或无效的 X-Registry-Token");
                 }
@@ -174,10 +174,10 @@ public class RegistryAuthWebFilter implements WebFilter {
     }
 
     private static boolean isReadOnlyPostQuery(String path) {
-        return "/v1/ops/hub/blast-radius".equals(path)
+        return "/v1/ops/hub/topology/blast-radius".equals(path)
+                || "/v1/ops/hub/blast-radius".equals(path)
                 || "/v1/ops/hub/flags/evaluate".equals(path)
-                || "/v1/ops/hub/spiffe/verify".equals(path)
-                || "/v1/ops/mcp".equals(path);
+                || "/v1/ops/hub/configs/lint".equals(path);
     }
 
     public static String resolveClientIp(ServerWebExchange exchange) {

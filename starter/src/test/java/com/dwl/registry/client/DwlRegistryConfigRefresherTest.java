@@ -76,4 +76,47 @@ class DwlRegistryConfigRefresherTest {
         assertEquals(1, publishedEvents.size());
         assertEquals(changed, publishedEvents.get(0));
     }
+
+    @Test
+    void hotRefreshesJsonTomlIniAndXmlFormats() {
+        StandardEnvironment env = new StandardEnvironment();
+        DwlRegistryClientProperties props = new DwlRegistryClientProperties();
+        props.setNamespaceId("prod");
+        DwlRegistryGrpcClient client = new DwlRegistryGrpcClient(props, new ObjectMapper());
+        List<Set<String>> events = new ArrayList<>();
+        DwlRegistryConfigRefresher refresher = new DwlRegistryConfigRefresher(
+                env,
+                evt -> {
+                    if (evt instanceof EnvironmentChangeEvent ece) events.add(ece.getKeys());
+                },
+                client,
+                props
+        );
+
+        String jsonSrc = "dwl-registry:prod/DEFAULT_GROUP/rule.json";
+        refresher.applyHotRefresh(jsonSrc, ConfigPayload.builder()
+                .namespaceId("prod").groupName("DEFAULT_GROUP").dataId("rule.json")
+                .contentType("json").revision(1L).content("{\"limit\":{\"max\":42}}").build());
+        assertEquals("42", env.getProperty("limit.max"));
+
+        String tomlSrc = "dwl-registry:prod/DEFAULT_GROUP/svc.toml";
+        refresher.applyHotRefresh(tomlSrc, ConfigPayload.builder()
+                .namespaceId("prod").groupName("DEFAULT_GROUP").dataId("svc.toml")
+                .contentType("toml").revision(1L).content("[http]\ntimeout = 1500\n").build());
+        assertEquals("1500", env.getProperty("http.timeout"));
+
+        String iniSrc = "dwl-registry:prod/DEFAULT_GROUP/agent.ini";
+        refresher.applyHotRefresh(iniSrc, ConfigPayload.builder()
+                .namespaceId("prod").groupName("DEFAULT_GROUP").dataId("agent.ini")
+                .contentType("ini").revision(1L).content("[node]\nregion=cn-east\n").build());
+        assertEquals("cn-east", env.getProperty("node.region"));
+
+        String xmlSrc = "dwl-registry:prod/DEFAULT_GROUP/cfg.xml";
+        refresher.applyHotRefresh(xmlSrc, ConfigPayload.builder()
+                .namespaceId("prod").groupName("DEFAULT_GROUP").dataId("cfg.xml")
+                .contentType("xml").revision(1L).content("<cfg><mode>strict</mode></cfg>").build());
+        assertEquals("strict", env.getProperty("cfg.mode"));
+
+        assertEquals(4, events.size());
+    }
 }

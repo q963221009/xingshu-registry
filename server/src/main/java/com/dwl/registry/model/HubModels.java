@@ -11,9 +11,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * XingShu Registry v2.0 新一代全域枢纽领域模型集合：
- * AI MCP/A2A 资产、CNCF OpenFeature 特性开关、实时流量策略、配置灰度与监听一致性、
- * 四维全域拓扑与爆炸半径、PQC-SPIFFE 后量子工作负载 SVID、控制面时间机器事件。
+ * XingShu Registry 精简核心领域模型集合：
+ * 配置灰度与监听一致性、AI MCP/A2A 资产、OpenFeature 特性开关、实时流量/泳道路由策略、拓扑与爆炸半径。
  */
 public final class HubModels {
 
@@ -91,7 +90,7 @@ public final class HubModels {
         private String namespaceId;
         private String assetCode;
         private String assetName;
-        /** MCP_HTTP | MCP_SSE | A2A_AGENT | MODEL_ENDPOINT */
+        /** MCP_HTTP | MCP_SSE | A2A_AGENT | MODEL_ENDPOINT | MCP_SERVER | LLM_MODEL */
         private String assetType;
         private String protocol;
         private String endpointUrl;
@@ -188,7 +187,7 @@ public final class HubModels {
         private String policyCode;
         private String policyName;
         private String serviceName;
-        /** ROUTE | RATE_LIMIT | CIRCUIT_BREAKER | FAULT_INJECTION */
+        /** ROUTE | RATE_LIMIT | CIRCUIT_BREAKER */
         private String policyType;
         private int priority;
         private String specJson;
@@ -226,8 +225,9 @@ public final class HubModels {
         public TopologyEdge() {}
         private String source;
         private String target;
-        /** CALLS | WATCHES | GOVERNS | EXPOSES_TOOL */
+        /** CALLS | WATCHES | GOVERNS | TRACE_CALLS */
         private String relation;
+        private Map<String, Object> meta;
     }
 
     @Data
@@ -250,47 +250,5 @@ public final class HubModels {
         private List<TopologyNode> directlyImpacted;
         private List<TopologyNode> transitivelyImpacted;
         private List<String> recommendations;
-    }
-
-    @Data
-    @Builder(toBuilder = true)
-    @AllArgsConstructor
-    @JsonIgnoreProperties(ignoreUnknown = true)
-    public static class WorkloadSvid {
-        @JsonCreator
-        public WorkloadSvid() {}
-        private String svidId;
-        private String spiffeId;
-        private String namespaceId;
-        private String workloadKind;
-        private String workloadName;
-        private String trustDomain;
-        private String algorithm;
-        private String dsaKeyId;
-        private long issuedAtEpochSec;
-        private long expiresAtEpochSec;
-        private String token;
-    }
-
-    @Data
-    @Builder(toBuilder = true)
-    @AllArgsConstructor
-    @JsonIgnoreProperties(ignoreUnknown = true)
-    public static class TimelineEvent {
-        @JsonCreator
-        public TimelineEvent() {}
-        private Long id;
-        private String eventId;
-        private String namespaceId;
-        /** SERVICE | CONFIG | FRONTEND | AI_ASSET | FLAG | TRAFFIC | SECURITY */
-        private String plane;
-        private String eventType;
-        private String targetId;
-        /** INFO | WARN | HIGH */
-        private String severity;
-        private String operator;
-        private String summary;
-        private String snapshotJson;
-        private LocalDateTime createTime;
     }
 }

@@ -95,7 +95,7 @@ public final class SecurityModels {
             this.signAlg = "HMAC-SHA256";
             this.allowedRoles = "SUPER_ADMIN,OPERATOR,VIEWER";
             this.allowedNamespaces = "*";
-            this.allowedOrigins = "";
+            this.allowedOrigins = "https://admin.example.com";
             this.status = 1;
         }
         private Long id;

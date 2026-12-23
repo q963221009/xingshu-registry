@@ -13,9 +13,17 @@ public class DwlRegistryConfigDataResource extends ConfigDataResource {
     private final String dataId;
     private final String cacheDir;
     private final boolean optionalResource;
+    private final String lane;
+    private final String serviceName;
 
     public DwlRegistryConfigDataResource(String serverHttpAddr, String token, String namespaceId,
                                          String groupName, String dataId, String cacheDir, boolean optional) {
+        this(serverHttpAddr, token, namespaceId, groupName, dataId, cacheDir, optional, "", "");
+    }
+
+    public DwlRegistryConfigDataResource(String serverHttpAddr, String token, String namespaceId,
+                                         String groupName, String dataId, String cacheDir, boolean optional,
+                                         String lane, String serviceName) {
         super(optional);
         this.serverHttpAddr = serverHttpAddr;
         this.token = token;
@@ -24,6 +32,8 @@ public class DwlRegistryConfigDataResource extends ConfigDataResource {
         this.dataId = dataId;
         this.cacheDir = cacheDir;
         this.optionalResource = optional;
+        this.lane = lane == null ? "" : lane.trim();
+        this.serviceName = serviceName == null ? "" : serviceName.trim();
     }
 
     public String getServerHttpAddr() { return serverHttpAddr; }
@@ -33,6 +43,8 @@ public class DwlRegistryConfigDataResource extends ConfigDataResource {
     public String getDataId() { return dataId; }
     public String getCacheDir() { return cacheDir; }
     public boolean isOptionalResource() { return optionalResource; }
+    public String getLane() { return lane; }
+    public String getServiceName() { return serviceName; }
 
     @Override
     public boolean equals(Object o) {

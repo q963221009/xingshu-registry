@@ -6,16 +6,16 @@ import com.dwl.registry.core.RegistryConfigStore;
 import com.dwl.registry.core.RegistryFeatureFlagStore;
 import com.dwl.registry.core.RegistryFrontendStore;
 import com.dwl.registry.core.RegistryInstanceStore;
+import com.dwl.registry.core.RegistryTraceTopologyService;
 import com.dwl.registry.core.RegistryTrafficPolicyStore;
 import com.dwl.registry.model.ConfigEntry;
+import com.dwl.registry.model.HubModels.AiAsset;
 import com.dwl.registry.model.HubModels.FlagEvaluationResult;
 import com.dwl.registry.model.HubModels.TrafficPolicy;
-import com.dwl.registry.model.HubModels.WorkloadSvid;
 import com.dwl.registry.model.RegistryInstance;
 import com.dwl.registry.model.RegistryResult;
 import com.dwl.registry.model.SecurityModels.FrontendApp;
 import com.dwl.registry.model.ServiceSnapshot;
-import com.dwl.registry.security.RegistryPqcSpiffeCaService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -46,7 +46,7 @@ public class RegistryDataController {
     @Autowired(required = false)
     private RegistryTrafficPolicyStore trafficStore;
     @Autowired(required = false)
-    private RegistryPqcSpiffeCaService spiffeCaService;
+    private RegistryTraceTopologyService traceTopologyService;
 
     public RegistryDataController(RegistryInstanceStore instances,
                                   RegistryConfigStore configs,
@@ -102,7 +102,9 @@ public class RegistryDataController {
             @RequestParam(defaultValue = "DEFAULT_GROUP") String groupName,
             @RequestParam String dataId,
             @RequestParam(required = false) String clientIp,
-            @RequestParam(required = false) String lane) {
+            @RequestParam(required = false) String lane,
+            @RequestParam(required = false) String serviceName) {
+        // 兼容老版本客户端携带 resolveVault 等未知参数（Spring 自动忽略）
         ConfigEntry.Item item = configs.getConfigForClient(namespaceId, groupName, dataId, clientIp, lane);
         if (item == null) {
             return RegistryResult.fail(404, "配置不存在: " + dataId);
@@ -162,15 +164,10 @@ public class RegistryDataController {
         return RegistryResult.ok(frontendStore.upsert(body, "ci-register"));
     }
 
-    /**
-     * 数据面集群节点自动发现端点：供集群内/外客户端动态识别当前所有在线 dwl-registry 节点（1/2/3/N 节点自适应）。
-     */
     @GetMapping("/cluster/nodes")
     public RegistryResult<List<Map<String, Object>>> clusterNodes() {
         return RegistryResult.ok(clusterSync.listClusterEndpoints());
     }
-
-    // ==================== v2.0 数据面新一代枢纽端点 ====================
 
     @GetMapping("/ai/discover")
     public RegistryResult<List<Map<String, Object>>> discoverAiAssets(
@@ -180,6 +177,18 @@ public class RegistryDataController {
             @RequestParam(required = false) String tenantTag) {
         if (aiAssetStore == null) return RegistryResult.ok(List.of());
         return RegistryResult.ok(aiAssetStore.discoverDirectory(namespaceId, assetType, capability, tenantTag));
+    }
+
+    @PostMapping("/ai/register")
+    public RegistryResult<AiAsset> registerAiAsset(
+            @RequestBody AiAsset body,
+            @RequestParam(defaultValue = "false") boolean probeNow) {
+        if (aiAssetStore == null) return RegistryResult.fail(503, "AI 资产平面未就绪");
+        var saved = aiAssetStore.upsert(body, "data-self-register");
+        if (probeNow && saved != null) {
+            saved = aiAssetStore.probeAndSyncProtocol(saved.getNamespaceId(), saved.getAssetCode());
+        }
+        return RegistryResult.ok(saved);
     }
 
     @PostMapping("/flags/evaluate")
@@ -209,29 +218,21 @@ public class RegistryDataController {
             @RequestParam(required = false) String serviceName) {
         if (trafficStore == null) return RegistryResult.ok(List.of());
         return RegistryResult.ok(trafficStore.listPolicies(namespaceId, serviceName, null).stream()
-                .filter(TrafficPolicy::isEnabled).toList());
+                .filter(TrafficPolicy::isEnabled)
+                .toList());
     }
 
-    @GetMapping("/xds/snapshot")
-    public RegistryResult<Map<String, Object>> envoyXdsSnapshot(
-            @RequestParam(defaultValue = "prod") String namespaceId) {
-        if (trafficStore == null) return RegistryResult.ok(Map.of());
-        return RegistryResult.ok(trafficStore.buildEnvoyXdsSnapshot(namespaceId));
-    }
-
-    @PostMapping("/svid/issue")
-    public RegistryResult<WorkloadSvid> issueWorkloadSvid(@RequestBody Map<String, Object> body) {
-        if (spiffeCaService == null) return RegistryResult.fail(503, "PQC-SPIFFE CA 未就绪");
-        String ns = String.valueOf(body.getOrDefault("namespaceId", "prod"));
-        String kind = String.valueOf(body.getOrDefault("workloadKind", "service"));
-        String name = String.valueOf(body.getOrDefault("workloadName", ""));
-        long ttl = body.get("ttlSec") instanceof Number n ? n.longValue() : 3600L;
-        return RegistryResult.ok(spiffeCaService.issueSvid(ns, kind, name, ttl, "workload-self"));
-    }
-
-    @PostMapping("/svid/verify")
-    public RegistryResult<Map<String, Object>> verifyWorkloadSvid(@RequestBody Map<String, String> body) {
-        if (spiffeCaService == null) return RegistryResult.fail(503, "PQC-SPIFFE CA 未就绪");
-        return RegistryResult.ok(spiffeCaService.verifySvid(body.getOrDefault("token", "")));
+    @PostMapping("/telemetry/edges")
+    @SuppressWarnings("unchecked")
+    public RegistryResult<Map<String, Object>> ingestTraceEdges(
+            @RequestParam(defaultValue = "prod") String namespaceId,
+            @RequestBody Map<String, Object> body) {
+        if (traceTopologyService == null) {
+            return RegistryResult.ok(Map.of("ingested", 0));
+        }
+        List<Map<String, Object>> edges = body != null && body.get("edges") instanceof List<?> list
+                ? (List<Map<String, Object>>) list
+                : List.of();
+        return RegistryResult.ok(traceTopologyService.ingestEdges(namespaceId, edges));
     }
 }

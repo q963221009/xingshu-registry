@@ -39,7 +39,6 @@ public class RegistryFeatureFlagStore {
     private static final Logger log = LoggerFactory.getLogger(RegistryFeatureFlagStore.class);
 
     private final RegistryProperties props;
-    private final RegistryTimelineStore timelineStore;
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
 
@@ -48,11 +47,9 @@ public class RegistryFeatureFlagStore {
     private final AtomicLong memIdGen = new AtomicLong(1L);
 
     public RegistryFeatureFlagStore(RegistryProperties props,
-                                    ObjectProvider<RegistryTimelineStore> timelineProvider,
                                     ObjectProvider<JdbcTemplate> jdbcProvider,
                                     ObjectMapper mapper) {
         this.props = props;
-        this.timelineStore = timelineProvider == null ? null : timelineProvider.getIfAvailable();
         this.jdbc = jdbcProvider == null ? null : jdbcProvider.getIfAvailable();
         this.mapper = mapper;
     }
@@ -340,9 +337,7 @@ public class RegistryFeatureFlagStore {
     }
 
     private void recordTimeline(String ns, String type, String target, String sev, String op, String summary, Object snap) {
-        if (timelineStore != null) {
-            timelineStore.record(ns, "FLAG", type, target, sev, op, summary, snap);
-        }
+        // Timeline 已下线，变更审计统一收敛至 RegistryAuditStore
     }
 
     private static String normNs(String ns) { return (ns == null || ns.isBlank()) ? "prod" : ns.trim(); }

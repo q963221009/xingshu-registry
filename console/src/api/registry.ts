@@ -39,49 +39,6 @@ export function clearSession() {
   localStorage.removeItem(USER_KEY)
 }
 
-async function reqRaw<T>(path: string, init?: RequestInit, retried = false): Promise<T> {
-  const session = await ensurePqcSession()
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    'X-Pqc-Sid': session.sid,
-    'X-Pqc-Accept': 'pqc-v1',
-    ...gatewayAuthHeaders(),
-    ...((init?.headers as Record<string, string>) || {}),
-  }
-  const token = getToken()
-  if (token) {
-    headers.Authorization = `Bearer ${token}`
-  }
-
-  let bodyToSend = init?.body
-  if (typeof bodyToSend === 'string' && bodyToSend.length > 0) {
-    const encReq = await encryptPqcRequestBody(session, bodyToSend)
-    bodyToSend = encReq.body
-    Object.assign(headers, encReq.headers)
-  }
-
-  const res = await fetch(resolveOpsUrl(path), { ...init, headers, body: bodyToSend })
-  if (res.status === 428 && !retried) {
-    invalidatePqcSession()
-    return reqRaw<T>(path, init, true)
-  }
-
-  let json = await res.json().catch(() => null)
-  if (json && json.v === 'pqc-v1' && json.ciphertext) {
-    json = await decryptPqcResponseBody(session, json)
-  }
-
-  if (res.status === 401) {
-    clearSession()
-    unauthorizedHandler?.()
-    throw new Error(json?.message || '登录状态已失效，请重新登录')
-  }
-  if (!res.ok) {
-    throw new Error(json?.message || `请求失败 (${res.status})`)
-  }
-  return json as T
-}
-
 async function req<T>(path: string, init?: RequestInit, retried = false): Promise<T> {
   const session = await ensurePqcSession()
   const headers: Record<string, string> = {
@@ -192,30 +149,21 @@ export interface OverviewMetrics {
   clusterTotalGrpcStreams?: number
   clusterNodes?: ClusterNodeItem[]
   serviceCount: number
+  abnormalServiceCount?: number
   instanceCount: number
   healthyInstanceCount: number
   configCount: number
   frontendAppCount: number
   frontendHealthyCount: number
   aiAssetCount?: number
+  aiHealthyCount?: number
   featureFlagCount?: number
   trafficPolicyCount?: number
-  pqcSpiffeCa?: PqcSpiffeStatus
+  observedTraceEdgeCount?: number
   userCount: number
   encryptedConfigCount: number
   pqcEnabled: boolean
   pqcMode?: string
-  registerTotal: number
-  deregisterTotal: number
-  heartbeatTotal: number
-  discoverReadTotal: number
-  pushEventsRequested: number
-  pushBatchesEmitted: number
-  pushCoalesceSavedPct: number
-  pushFramesDelivered: number
-  protectTriggeredTotal: number
-  configPublishTotal: number
-  configReadTotal: number
   heapUsedMb: number
   heapMaxMb: number
   pushCoalesceMs: number
@@ -274,6 +222,28 @@ export interface ServiceSnapshot {
   instances: InstanceItem[]
 }
 
+export interface ServiceContextPayload {
+  serviceName: string
+  namespaceId: string
+  groupName: string
+  snapshot: ServiceSnapshot
+  relatedConfigs: ConfigItem[]
+  trafficPolicies: TrafficPolicyItem[]
+  featureFlags: FeatureFlagItem[]
+  upstreamNodes: TopologyNode[]
+  downstreamNodes: TopologyNode[]
+  traceEdges: Array<{
+    sourceService: string
+    targetService: string
+    direction: 'INBOUND' | 'OUTBOUND' | string
+    protocol?: string
+    calls?: number
+    errorRatePct?: number
+    p95LatencyMs?: number
+    health?: string
+  }>
+}
+
 export interface ConfigItem {
   id: number
   namespaceId: string
@@ -291,6 +261,22 @@ export interface ConfigItem {
   hasGray?: boolean
   grayHit?: boolean
   grayName?: string
+}
+
+export interface ConfigHistory {
+  id: number
+  namespaceId: string
+  groupName: string
+  dataId: string
+  content: string
+  contentType: string
+  md5: string
+  revision: number
+  encrypted?: boolean
+  opType: string
+  changeSummary: string
+  operator: string
+  createTime: string
 }
 
 export interface ConfigGrayItem {
@@ -332,12 +318,47 @@ export interface ConfigWatchersResp {
   watchers: ConfigWatcherInfo[]
 }
 
+export interface ConfigLintResult {
+  verdict: 'PASS' | 'WARN' | 'BLOCKED' | string
+  syntaxValid: boolean
+  errorCount: number
+  warnCount: number
+  secretFindingCount: number
+  lineCount: number
+  issues: Array<{ severity: string; rule: string; line: number; message: string }>
+}
+
+export interface FrontendAppItem {
+  id?: number
+  namespaceId: string
+  appCode: string
+  appName: string
+  appType: 'QIANKUN_MICRO_APP' | 'STANDALONE_WEB' | 'H5_APP' | 'MINIAPP'
+  entryUrl: string
+  activeRule: string
+  healthUrl: string
+  version: string
+  grayVersion: string
+  grayEntryUrl: string
+  grayRules: string
+  upstreamServices: string
+  enabled: boolean
+  healthStatus: 'HEALTHY' | 'DEGRADED' | 'DOWN' | 'UNKNOWN'
+  lastLatencyMs: number
+  lastHttpStatus: number
+  lastCheckTime?: string
+  lastError?: string
+  description: string
+  updateBy?: string
+  upstreamSummary?: string[]
+}
+
 export interface AiAssetItem {
   id?: number
   namespaceId: string
   assetCode: string
   assetName: string
-  assetType: 'MCP_HTTP' | 'MCP_SSE' | 'A2A_AGENT' | 'MODEL_ENDPOINT'
+  assetType: 'MCP_HTTP' | 'MCP_SSE' | 'MCP_SERVER' | 'A2A_AGENT' | 'MODEL_ENDPOINT' | 'LLM_MODEL' | string
   protocol: string
   endpointUrl: string
   healthUrl: string
@@ -393,7 +414,7 @@ export interface TrafficPolicyItem {
   policyCode: string
   policyName: string
   serviceName: string
-  policyType: 'ROUTE' | 'RATE_LIMIT' | 'CIRCUIT_BREAKER' | 'FAULT_INJECTION'
+  policyType: 'ROUTE' | 'RATE_LIMIT' | 'CIRCUIT_BREAKER' | string
   priority: number
   specJson: string
   enabled: boolean
@@ -417,6 +438,7 @@ export interface TopologyEdge {
   source: string
   target: string
   relation: string
+  meta?: Record<string, any>
 }
 
 export interface TopologyGraph {
@@ -426,6 +448,7 @@ export interface TopologyGraph {
   planeCounts: Record<string, number>
   nodeCount: number
   edgeCount: number
+  observedTraceEdgeCount?: number
 }
 
 export interface BlastRadiusReport {
@@ -443,56 +466,14 @@ export interface BlastRadiusReport {
   recommendations: string[]
 }
 
-export interface TimelineEventItem {
-  id: number
-  eventId: string
-  namespaceId: string
+export interface UnifiedSearchHit {
   plane: string
-  eventType: string
-  targetId: string
-  severity: string
-  operator: string
-  summary: string
-  snapshotJson: string
-  createTime: string
-}
-
-export interface PqcSpiffeStatus {
-  trustDomain: string
-  algorithm: string
-  dsaKeyId: string
-  issuedCount: number
-  verifiedCount: number
-}
-
-export interface WorkloadSvidItem {
-  svidId: string
-  spiffeId: string
+  targetTab: 'services' | 'configs' | 'apps' | 'topology' | 'overview' | 'security' | string
   namespaceId: string
-  workloadKind: string
-  workloadName: string
-  trustDomain: string
-  algorithm: string
-  dsaKeyId: string
-  issuedAtEpochSec: number
-  expiresAtEpochSec: number
-  token: string
-}
-
-export interface ConfigHistory {
-  id: number
-  namespaceId: string
-  groupName: string
-  dataId: string
-  content: string
-  contentType: string
-  md5: string
-  revision: number
-  encrypted?: boolean
-  opType: string
-  changeSummary: string
-  operator: string
-  createTime: string
+  key: string
+  title: string
+  subtitle: string
+  badge: string
 }
 
 export interface RegistryUserItem {
@@ -544,32 +525,8 @@ export interface SecuritySummary {
   highRiskAudit24h: number
 }
 
-export interface FrontendAppItem {
-  id?: number
-  namespaceId: string
-  appCode: string
-  appName: string
-  appType: 'QIANKUN_MICRO_APP' | 'STANDALONE_WEB' | 'H5_APP' | 'MINIAPP'
-  entryUrl: string
-  activeRule: string
-  healthUrl: string
-  version: string
-  grayVersion: string
-  grayEntryUrl: string
-  grayRules: string
-  upstreamServices: string
-  enabled: boolean
-  healthStatus: 'HEALTHY' | 'DEGRADED' | 'DOWN' | 'UNKNOWN'
-  lastLatencyMs: number
-  lastHttpStatus: number
-  lastCheckTime?: string
-  lastError?: string
-  description: string
-  updateBy?: string
-  upstreamSummary?: string[]
-}
-
 export const registryApi = {
+  // 认证与概览
   login(username: string, password: string) {
     return req<UserSessionProfile & { token: string; expiresInSec: number }>('/v1/ops/auth/login', {
       method: 'POST',
@@ -588,6 +545,274 @@ export const registryApi = {
       body: JSON.stringify({ appKey, appSecret, operatorName, roleCode }),
     })
   },
+  me() {
+    return req<UserSessionProfile>('/v1/ops/auth/me')
+  },
+  changePassword(oldPassword: string, newPassword: string) {
+    return req<{ token: string; pwdResetRequired: boolean }>('/v1/ops/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ oldPassword, newPassword }),
+    })
+  },
+  logout() {
+    return req<{ loggedOut: boolean }>('/v1/ops/auth/logout', { method: 'POST' })
+  },
+  overview() {
+    return req<OverviewMetrics>('/v1/ops/overview')
+  },
+  listNamespaces() {
+    return req<NamespaceItem[]>('/v1/ops/namespaces')
+  },
+  createNamespace(payload: { namespaceId: string; namespaceName: string; description: string }) {
+    return req<NamespaceItem>('/v1/ops/namespaces', { method: 'POST', body: JSON.stringify(payload) })
+  },
+  deleteNamespace(namespaceId: string) {
+    return req<{ deleted: boolean }>(`/v1/ops/namespaces?namespaceId=${encodeURIComponent(namespaceId)}`, { method: 'DELETE' })
+  },
+
+  // 服务与实例上下文
+  listServices(namespaceId: string, keyword: string) {
+    const q = new URLSearchParams()
+    if (namespaceId) q.set('namespaceId', namespaceId)
+    if (keyword) q.set('keyword', keyword)
+    return req<ServiceSummary[]>(`/v1/ops/services?${q.toString()}`)
+  },
+  listInstances(namespaceId: string, groupName: string, serviceName: string) {
+    const q = new URLSearchParams({ namespaceId, groupName, serviceName })
+    return req<ServiceSnapshot>(`/v1/ops/services/instances?${q.toString()}`)
+  },
+  getServiceContext(namespaceId: string, serviceName: string, groupName = 'DEFAULT_GROUP') {
+    const q = new URLSearchParams({ namespaceId: namespaceId || 'prod', groupName, serviceName })
+    return req<ServiceContextPayload>(`/v1/ops/services/context?${q.toString()}`)
+  },
+  governInstance(payload: {
+    namespaceId: string
+    groupName: string
+    serviceName: string
+    instanceId: string
+    enabled?: boolean
+    weight?: number
+    metadata?: Record<string, string>
+  }) {
+    return req<InstanceItem>('/v1/ops/services/instances/govern', { method: 'PUT', body: JSON.stringify(payload) })
+  },
+  batchGovernInstances(payload: {
+    namespaceId: string
+    groupName: string
+    serviceName: string
+    instanceIds: string[]
+    enabled?: boolean
+    weight?: number
+  }) {
+    return req<{ updated: number }>('/v1/ops/services/instances/batch-govern', { method: 'POST', body: JSON.stringify(payload) })
+  },
+  evictInstance(namespaceId: string, groupName: string, serviceName: string, instanceId: string) {
+    const q = new URLSearchParams({ namespaceId, groupName, serviceName, instanceId })
+    return req<{ evicted: boolean }>(`/v1/ops/services/instances?${q.toString()}`, { method: 'DELETE' })
+  },
+  updateProtectThreshold(payload: { namespaceId: string; groupName: string; serviceName: string; threshold: number }) {
+    return req<{ serviceName: string; threshold: number }>('/v1/ops/services/protect-threshold', { method: 'POST', body: JSON.stringify(payload) })
+  },
+
+  // 配置中心（含灰度、历史、监听矩阵、校验、跨环境对比）
+  listConfigs(namespaceId: string, groupName: string, keyword: string, maskSensitive = true) {
+    const q = new URLSearchParams({ maskSensitive: String(maskSensitive) })
+    if (namespaceId) q.set('namespaceId', namespaceId)
+    if (groupName) q.set('groupName', groupName)
+    if (keyword) q.set('keyword', keyword)
+    return req<ConfigItem[]>(`/v1/ops/configs?${q.toString()}`)
+  },
+  getConfigDetail(namespaceId: string, groupName: string, dataId: string, maskSensitive = false) {
+    const q = new URLSearchParams({ namespaceId, groupName, dataId, maskSensitive: String(maskSensitive) })
+    return req<ConfigItem>(`/v1/ops/configs/detail?${q.toString()}`)
+  },
+  publishConfig(payload: {
+    namespaceId: string
+    groupName: string
+    dataId: string
+    content: string
+    contentType: string
+    description: string
+    changeSummary: string
+    encrypted?: boolean
+  }) {
+    return req<ConfigItem>('/v1/ops/configs/publish', { method: 'POST', body: JSON.stringify(payload) })
+  },
+  deleteConfig(namespaceId: string, groupName: string, dataId: string) {
+    const q = new URLSearchParams({ namespaceId, groupName, dataId })
+    return req<{ deleted: boolean }>(`/v1/ops/configs?${q.toString()}`, { method: 'DELETE' })
+  },
+  listConfigHistory(namespaceId: string, groupName: string, dataId: string) {
+    const q = new URLSearchParams({ namespaceId, groupName, dataId, limit: '30' })
+    return req<ConfigHistory[]>(`/v1/ops/configs/history?${q.toString()}`)
+  },
+  rollbackConfig(payload: { namespaceId: string; groupName: string; dataId: string; targetRevision: number }) {
+    return req<ConfigItem>('/v1/ops/configs/rollback', { method: 'POST', body: JSON.stringify(payload) })
+  },
+  batchImportConfigs(items: Array<{ namespaceId: string; groupName: string; dataId: string; content: string; encrypted?: boolean }>) {
+    return req<{ imported: number }>('/v1/ops/configs/batch-import', { method: 'POST', body: JSON.stringify(items) })
+  },
+  cloneConfigs(payload: {
+    targetNamespaceId: string
+    targetGroupName?: string
+    policy: 'SKIP' | 'OVERWRITE'
+    encrypted?: boolean | null
+    items: Array<{ namespaceId: string; groupName: string; dataId: string }>
+  }) {
+    return req<{ cloned: number; skipped: number }>('/v1/ops/configs/clone', { method: 'POST', body: JSON.stringify(payload) })
+  },
+  batchDeleteConfigs(items: Array<{ namespaceId: string; groupName: string; dataId: string }>) {
+    return req<{ deleted: number }>('/v1/ops/configs/batch-delete', { method: 'POST', body: JSON.stringify(items) })
+  },
+  getConfigGray(namespaceId: string, groupName: string, dataId: string) {
+    const q = new URLSearchParams({ namespaceId, groupName, dataId })
+    return req<ConfigGrayItem | null>(`/v1/ops/configs/gray?${q.toString()}`)
+  },
+  publishConfigGray(payload: Partial<ConfigGrayItem>) {
+    return req<ConfigGrayItem>('/v1/ops/configs/gray', { method: 'POST', body: JSON.stringify(payload) })
+  },
+  promoteConfigGray(namespaceId: string, groupName: string, dataId: string) {
+    return req<ConfigItem>('/v1/ops/configs/gray/promote', {
+      method: 'POST',
+      body: JSON.stringify({ namespaceId, groupName, dataId }),
+    })
+  },
+  stopConfigGray(namespaceId: string, groupName: string, dataId: string) {
+    const q = new URLSearchParams({ namespaceId, groupName, dataId })
+    return req<{ stopped: boolean }>(`/v1/ops/configs/gray?${q.toString()}`, { method: 'DELETE' })
+  },
+  listConfigWatchers(namespaceId: string, groupName: string, dataId: string) {
+    const q = new URLSearchParams({ namespaceId, groupName, dataId })
+    return req<ConfigWatchersResp>(`/v1/ops/configs/watchers?${q.toString()}`)
+  },
+  lintConfig(payload: { content: string; contentType: string; encrypted?: boolean }) {
+    return req<ConfigLintResult>('/v1/ops/hub/configs/lint', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  },
+  crossDiffConfigs(sourceNamespace: string, targetNamespace: string, groupName = 'DEFAULT_GROUP', dataId = '') {
+    const q = new URLSearchParams({ sourceNamespace, targetNamespace, groupName, maskSensitive: 'true' })
+    if (dataId) q.set('dataId', dataId)
+    return req<Record<string, any>>(`/v1/ops/hub/configs/cross-diff?${q.toString()}`)
+  },
+
+  // 前端微应用
+  listFrontendApps(namespaceId: string, appType: string, keyword: string) {
+    const q = new URLSearchParams()
+    if (namespaceId) q.set('namespaceId', namespaceId)
+    if (appType) q.set('appType', appType)
+    if (keyword) q.set('keyword', keyword)
+    return req<FrontendAppItem[]>(`/v1/ops/frontend/apps?${q.toString()}`)
+  },
+  upsertFrontendApp(payload: Partial<FrontendAppItem>) {
+    return req<FrontendAppItem>('/v1/ops/frontend/apps', { method: 'POST', body: JSON.stringify(payload) })
+  },
+  toggleFrontendApp(namespaceId: string, appCode: string, enabled: boolean) {
+    return req<FrontendAppItem>('/v1/ops/frontend/apps/toggle', { method: 'PUT', body: JSON.stringify({ namespaceId, appCode, enabled }) })
+  },
+  probeFrontendApp(namespaceId: string, appCode: string) {
+    return req<FrontendAppItem>('/v1/ops/frontend/apps/probe', { method: 'POST', body: JSON.stringify({ namespaceId, appCode }) })
+  },
+  probeAllFrontendApps(namespaceId = '') {
+    const q = namespaceId ? `?namespaceId=${encodeURIComponent(namespaceId)}` : ''
+    return req<{ checked: number; healthy: number }>(`/v1/ops/frontend/apps/probe-all${q}`, { method: 'POST' })
+  },
+  previewFrontendManifest(namespaceId: string, appType: string, tenantCode: string) {
+    const q = new URLSearchParams({ namespaceId: namespaceId || 'prod' })
+    if (appType) q.set('appType', appType)
+    if (tenantCode) q.set('tenantCode', tenantCode)
+    return req<Array<Record<string, any>>>(`/v1/ops/frontend/manifest?${q.toString()}`)
+  },
+  deleteFrontendApp(namespaceId: string, appCode: string) {
+    const q = new URLSearchParams({ namespaceId, appCode })
+    return req<{ deleted: boolean }>(`/v1/ops/frontend/apps?${q.toString()}`, { method: 'DELETE' })
+  },
+
+  // AI & MCP 资产
+  listAiAssets(namespaceId = '', assetType = '', capability = '', keyword = '') {
+    const q = new URLSearchParams()
+    if (namespaceId) q.set('namespaceId', namespaceId)
+    if (assetType) q.set('assetType', assetType)
+    if (capability) q.set('capability', capability)
+    if (keyword) q.set('keyword', keyword)
+    return req<AiAssetItem[]>(`/v1/ops/hub/ai-assets?${q.toString()}`)
+  },
+  saveAiAsset(payload: Partial<AiAssetItem>) {
+    return req<AiAssetItem>('/v1/ops/hub/ai-assets', { method: 'POST', body: JSON.stringify(payload) })
+  },
+  deleteAiAsset(namespaceId: string, assetCode: string) {
+    const q = new URLSearchParams({ namespaceId, assetCode })
+    return req<{ deleted: boolean }>(`/v1/ops/hub/ai-assets?${q.toString()}`, { method: 'DELETE' })
+  },
+  probeAiAsset(namespaceId: string, assetCode: string) {
+    return req<AiAssetItem>('/v1/ops/hub/ai-assets/probe', {
+      method: 'POST',
+      body: JSON.stringify({ namespaceId, assetCode }),
+    })
+  },
+  probeAllAiAssets(namespaceId = 'prod') {
+    return req<{ probed: number }>(`/v1/ops/hub/ai-assets/probe-all?namespaceId=${encodeURIComponent(namespaceId || 'prod')}`, {
+      method: 'POST',
+    })
+  },
+
+  // 特性开关
+  listFlags(namespaceId = '', keyword = '') {
+    const q = new URLSearchParams()
+    if (namespaceId) q.set('namespaceId', namespaceId)
+    if (keyword) q.set('keyword', keyword)
+    return req<FeatureFlagItem[]>(`/v1/ops/hub/flags?${q.toString()}`)
+  },
+  saveFlag(payload: Partial<FeatureFlagItem>) {
+    return req<FeatureFlagItem>('/v1/ops/hub/flags', { method: 'POST', body: JSON.stringify(payload) })
+  },
+  deleteFlag(namespaceId: string, flagKey: string) {
+    const q = new URLSearchParams({ namespaceId, flagKey })
+    return req<{ deleted: boolean }>(`/v1/ops/hub/flags?${q.toString()}`, { method: 'DELETE' })
+  },
+  evaluateFlag(payload: { namespaceId: string; flagKey: string; targetingKey: string; context?: Record<string, any> }) {
+    return req<FlagEvalResult>('/v1/ops/hub/flags/evaluate', { method: 'POST', body: JSON.stringify(payload) })
+  },
+
+  // 泳道 / 流量路由策略
+  listTrafficPolicies(namespaceId = '', serviceName = '', policyType = '') {
+    const q = new URLSearchParams()
+    if (namespaceId) q.set('namespaceId', namespaceId)
+    if (serviceName) q.set('serviceName', serviceName)
+    if (policyType) q.set('policyType', policyType)
+    return req<TrafficPolicyItem[]>(`/v1/ops/hub/traffic-policies?${q.toString()}`)
+  },
+  saveTrafficPolicy(payload: Partial<TrafficPolicyItem>) {
+    return req<TrafficPolicyItem>('/v1/ops/hub/traffic-policies', { method: 'POST', body: JSON.stringify(payload) })
+  },
+  deleteTrafficPolicy(namespaceId: string, policyCode: string) {
+    const q = new URLSearchParams({ namespaceId, policyCode })
+    return req<{ deleted: boolean }>(`/v1/ops/hub/traffic-policies?${q.toString()}`, { method: 'DELETE' })
+  },
+
+  // 拓扑与爆炸半径
+  getTopologyGraph(namespaceId = 'prod') {
+    return req<TopologyGraph>(`/v1/ops/hub/topology?namespaceId=${encodeURIComponent(namespaceId || 'prod')}`)
+  },
+  simulateBlastRadius(namespaceId: string, targetNodeId: string) {
+    return req<BlastRadiusReport>('/v1/ops/hub/topology/blast-radius', {
+      method: 'POST',
+      body: JSON.stringify({ namespaceId: namespaceId || 'prod', targetNodeId }),
+    })
+  },
+  listTraceEdges(namespaceId = 'prod') {
+    return req<Array<Record<string, any>>>(`/v1/ops/hub/topology/trace-edges?namespaceId=${encodeURIComponent(namespaceId || 'prod')}`)
+  },
+
+  // 统一快搜
+  unifiedSearch(q: string, namespaceId = '', limit = 30) {
+    const qs = new URLSearchParams({ q, limit: String(limit) })
+    if (namespaceId) qs.set('namespaceId', namespaceId)
+    return req<UnifiedSearchHit[]>(`/v1/ops/hub/search?${qs.toString()}`)
+  },
+
+  // 用户、应用集成与审计
   listIntegrations() {
     return req<IntegratedAppItem[]>('/v1/ops/integrations')
   },
@@ -644,134 +869,6 @@ export const registryApi = {
   deleteIntegration(id: number) {
     return req<{ deleted: boolean }>(`/v1/ops/integrations/${id}`, { method: 'DELETE' })
   },
-  me() {
-    return req<UserSessionProfile>('/v1/ops/auth/me')
-  },
-  changePassword(oldPassword: string, newPassword: string) {
-    return req<{ token: string; pwdResetRequired: boolean }>('/v1/ops/auth/change-password', {
-      method: 'POST',
-      body: JSON.stringify({ oldPassword, newPassword }),
-    })
-  },
-  logout() {
-    return req<{ loggedOut: boolean }>('/v1/ops/auth/logout', { method: 'POST' })
-  },
-  overview() {
-    return req<OverviewMetrics>('/v1/ops/overview')
-  },
-  listNamespaces() {
-    return req<NamespaceItem[]>('/v1/ops/namespaces')
-  },
-  createNamespace(payload: { namespaceId: string; namespaceName: string; description: string }) {
-    return req<NamespaceItem>('/v1/ops/namespaces', { method: 'POST', body: JSON.stringify(payload) })
-  },
-  deleteNamespace(namespaceId: string) {
-    return req<{ deleted: boolean }>(`/v1/ops/namespaces?namespaceId=${encodeURIComponent(namespaceId)}`, { method: 'DELETE' })
-  },
-  listServices(namespaceId: string, keyword: string) {
-    const q = new URLSearchParams()
-    if (namespaceId) q.set('namespaceId', namespaceId)
-    if (keyword) q.set('keyword', keyword)
-    return req<ServiceSummary[]>(`/v1/ops/services?${q.toString()}`)
-  },
-  listInstances(namespaceId: string, groupName: string, serviceName: string) {
-    const q = new URLSearchParams({ namespaceId, groupName, serviceName })
-    return req<ServiceSnapshot>(`/v1/ops/services/instances?${q.toString()}`)
-  },
-  governInstance(payload: {
-    namespaceId: string; groupName: string; serviceName: string; instanceId: string; enabled?: boolean; weight?: number; metadata?: Record<string, string>
-  }) {
-    return req<InstanceItem>('/v1/ops/services/instances/govern', { method: 'PUT', body: JSON.stringify(payload) })
-  },
-  batchGovernInstances(payload: {
-    namespaceId: string; groupName: string; serviceName: string; instanceIds: string[]; enabled?: boolean; weight?: number
-  }) {
-    return req<{ updated: number }>('/v1/ops/services/instances/batch-govern', { method: 'POST', body: JSON.stringify(payload) })
-  },
-  evictInstance(namespaceId: string, groupName: string, serviceName: string, instanceId: string) {
-    const q = new URLSearchParams({ namespaceId, groupName, serviceName, instanceId })
-    return req<{ evicted: boolean }>(`/v1/ops/services/instances?${q.toString()}`, { method: 'DELETE' })
-  },
-  updateProtectThreshold(payload: { namespaceId: string; groupName: string; serviceName: string; threshold: number }) {
-    return req<{ serviceName: string; threshold: number }>('/v1/ops/services/protect-threshold', { method: 'POST', body: JSON.stringify(payload) })
-  },
-  listConfigs(namespaceId: string, groupName: string, keyword: string, maskSensitive = true) {
-    const q = new URLSearchParams({ maskSensitive: String(maskSensitive) })
-    if (namespaceId) q.set('namespaceId', namespaceId)
-    if (groupName) q.set('groupName', groupName)
-    if (keyword) q.set('keyword', keyword)
-    return req<ConfigItem[]>(`/v1/ops/configs?${q.toString()}`)
-  },
-  getConfigDetail(namespaceId: string, groupName: string, dataId: string, maskSensitive = false) {
-    const q = new URLSearchParams({ namespaceId, groupName, dataId, maskSensitive: String(maskSensitive) })
-    return req<ConfigItem>(`/v1/ops/configs/detail?${q.toString()}`)
-  },
-  publishConfig(payload: {
-    namespaceId: string; groupName: string; dataId: string; content: string; contentType: string; description: string; changeSummary: string; encrypted?: boolean
-  }) {
-    return req<ConfigItem>('/v1/ops/configs/publish', { method: 'POST', body: JSON.stringify(payload) })
-  },
-  deleteConfig(namespaceId: string, groupName: string, dataId: string) {
-    const q = new URLSearchParams({ namespaceId, groupName, dataId })
-    return req<{ deleted: boolean }>(`/v1/ops/configs?${q.toString()}`, { method: 'DELETE' })
-  },
-  listConfigHistory(namespaceId: string, groupName: string, dataId: string) {
-    const q = new URLSearchParams({ namespaceId, groupName, dataId, limit: '30' })
-    return req<ConfigHistory[]>(`/v1/ops/configs/history?${q.toString()}`)
-  },
-  rollbackConfig(payload: { namespaceId: string; groupName: string; dataId: string; targetRevision: number }) {
-    return req<ConfigItem>('/v1/ops/configs/rollback', { method: 'POST', body: JSON.stringify(payload) })
-  },
-  batchImportConfigs(items: Array<{ namespaceId: string; groupName: string; dataId: string; content: string; encrypted?: boolean }>) {
-    return req<{ imported: number }>('/v1/ops/configs/batch-import', { method: 'POST', body: JSON.stringify(items) })
-  },
-  cloneConfigs(payload: {
-    targetNamespaceId: string
-    targetGroupName?: string
-    policy: 'SKIP' | 'OVERWRITE'
-    encrypted?: boolean | null
-    items: Array<{ namespaceId: string; groupName: string; dataId: string }>
-  }) {
-    return req<{ cloned: number; skipped: number }>('/v1/ops/configs/clone', { method: 'POST', body: JSON.stringify(payload) })
-  },
-  batchDeleteConfigs(items: Array<{ namespaceId: string; groupName: string; dataId: string }>) {
-    return req<{ deleted: number }>('/v1/ops/configs/batch-delete', { method: 'POST', body: JSON.stringify(items) })
-  },
-  // 前端微应用与独立端纳管
-  listFrontendApps(namespaceId: string, appType: string, keyword: string) {
-    const q = new URLSearchParams()
-    if (namespaceId) q.set('namespaceId', namespaceId)
-    if (appType) q.set('appType', appType)
-    if (keyword) q.set('keyword', keyword)
-    return req<FrontendAppItem[]>(`/v1/ops/frontend/apps?${q.toString()}`)
-  },
-  upsertFrontendApp(payload: Partial<FrontendAppItem>) {
-    return req<FrontendAppItem>('/v1/ops/frontend/apps', { method: 'POST', body: JSON.stringify(payload) })
-  },
-  toggleFrontendApp(namespaceId: string, appCode: string, enabled: boolean) {
-    return req<FrontendAppItem>('/v1/ops/frontend/apps/toggle', { method: 'PUT', body: JSON.stringify({ namespaceId, appCode, enabled }) })
-  },
-  probeFrontendApp(namespaceId: string, appCode: string) {
-    return req<FrontendAppItem>('/v1/ops/frontend/apps/probe', { method: 'POST', body: JSON.stringify({ namespaceId, appCode }) })
-  },
-  probeAllFrontendApps(namespaceId = '') {
-    const q = namespaceId ? `?namespaceId=${encodeURIComponent(namespaceId)}` : ''
-    return req<{ checked: number; healthy: number }>(`/v1/ops/frontend/apps/probe-all${q}`, { method: 'POST' })
-  },
-  seedDwlFrontendApps(namespaceId = 'prod') {
-    return req<{ seeded: number }>(`/v1/ops/frontend/apps/seed-dwl?namespaceId=${encodeURIComponent(namespaceId)}`, { method: 'POST' })
-  },
-  previewFrontendManifest(namespaceId: string, appType: string, tenantCode: string) {
-    const q = new URLSearchParams({ namespaceId: namespaceId || 'prod' })
-    if (appType) q.set('appType', appType)
-    if (tenantCode) q.set('tenantCode', tenantCode)
-    return req<Array<Record<string, any>>>(`/v1/ops/frontend/manifest?${q.toString()}`)
-  },
-  deleteFrontendApp(namespaceId: string, appCode: string) {
-    const q = new URLSearchParams({ namespaceId, appCode })
-    return req<{ deleted: boolean }>(`/v1/ops/frontend/apps?${q.toString()}`, { method: 'DELETE' })
-  },
-  // 用户与 RBAC 权限管理 + 安全审计
   listUsers() {
     return req<RegistryUserItem[]>('/v1/ops/users')
   },
@@ -799,133 +896,5 @@ export const registryApi = {
   },
   securitySummary() {
     return req<SecuritySummary>('/v1/ops/security/summary')
-  },
-  // ==================== v2.0 配置灰度与监听者一致性矩阵 ====================
-  getConfigGray(namespaceId: string, groupName: string, dataId: string) {
-    const q = new URLSearchParams({ namespaceId, groupName, dataId })
-    return req<ConfigGrayItem | null>(`/v1/ops/configs/gray?${q.toString()}`)
-  },
-  publishConfigGray(payload: Partial<ConfigGrayItem>) {
-    return req<ConfigGrayItem>('/v1/ops/configs/gray', { method: 'POST', body: JSON.stringify(payload) })
-  },
-  promoteConfigGray(namespaceId: string, groupName: string, dataId: string) {
-    return req<ConfigItem>('/v1/ops/configs/gray/promote', {
-      method: 'POST',
-      body: JSON.stringify({ namespaceId, groupName, dataId }),
-    })
-  },
-  stopConfigGray(namespaceId: string, groupName: string, dataId: string) {
-    const q = new URLSearchParams({ namespaceId, groupName, dataId })
-    return req<{ stopped: boolean }>(`/v1/ops/configs/gray?${q.toString()}`, { method: 'DELETE' })
-  },
-  listConfigWatchers(namespaceId: string, groupName: string, dataId: string) {
-    const q = new URLSearchParams({ namespaceId, groupName, dataId })
-    return req<ConfigWatchersResp>(`/v1/ops/configs/watchers?${q.toString()}`)
-  },
-  // ==================== v2.0 AI MCP & A2A 资产平面 ====================
-  listAiAssets(namespaceId = '', assetType = '', capability = '', keyword = '') {
-    const q = new URLSearchParams()
-    if (namespaceId) q.set('namespaceId', namespaceId)
-    if (assetType) q.set('assetType', assetType)
-    if (capability) q.set('capability', capability)
-    if (keyword) q.set('keyword', keyword)
-    return req<AiAssetItem[]>(`/v1/ops/hub/ai-assets?${q.toString()}`)
-  },
-  saveAiAsset(payload: Partial<AiAssetItem>) {
-    return req<AiAssetItem>('/v1/ops/hub/ai-assets', { method: 'POST', body: JSON.stringify(payload) })
-  },
-  deleteAiAsset(namespaceId: string, assetCode: string) {
-    const q = new URLSearchParams({ namespaceId, assetCode })
-    return req<{ deleted: boolean }>(`/v1/ops/hub/ai-assets?${q.toString()}`, { method: 'DELETE' })
-  },
-  probeAiAsset(namespaceId: string, assetCode: string) {
-    return req<AiAssetItem>('/v1/ops/hub/ai-assets/probe', {
-      method: 'POST',
-      body: JSON.stringify({ namespaceId, assetCode }),
-    })
-  },
-  seedAiDemoAssets(namespaceId = 'prod') {
-    return req<{ seeded: number }>(`/v1/ops/hub/ai-assets/seed-demo?namespaceId=${encodeURIComponent(namespaceId)}`, {
-      method: 'POST',
-    })
-  },
-  // ==================== v2.0 OpenFeature 特性开关 ====================
-  listFlags(namespaceId = '', keyword = '') {
-    const q = new URLSearchParams()
-    if (namespaceId) q.set('namespaceId', namespaceId)
-    if (keyword) q.set('keyword', keyword)
-    return req<FeatureFlagItem[]>(`/v1/ops/hub/flags?${q.toString()}`)
-  },
-  saveFlag(payload: Partial<FeatureFlagItem>) {
-    return req<FeatureFlagItem>('/v1/ops/hub/flags', { method: 'POST', body: JSON.stringify(payload) })
-  },
-  deleteFlag(namespaceId: string, flagKey: string) {
-    const q = new URLSearchParams({ namespaceId, flagKey })
-    return req<{ deleted: boolean }>(`/v1/ops/hub/flags?${q.toString()}`, { method: 'DELETE' })
-  },
-  evaluateFlag(payload: { namespaceId: string; flagKey: string; targetingKey: string; context?: Record<string, any> }) {
-    return req<FlagEvalResult>('/v1/ops/hub/flags/evaluate', { method: 'POST', body: JSON.stringify(payload) })
-  },
-  // ==================== v2.0 流量策略 & Envoy xDS v3 ====================
-  listTrafficPolicies(namespaceId = '', serviceName = '', policyType = '') {
-    const q = new URLSearchParams()
-    if (namespaceId) q.set('namespaceId', namespaceId)
-    if (serviceName) q.set('serviceName', serviceName)
-    if (policyType) q.set('policyType', policyType)
-    return req<TrafficPolicyItem[]>(`/v1/ops/hub/traffic-policies?${q.toString()}`)
-  },
-  saveTrafficPolicy(payload: Partial<TrafficPolicyItem>) {
-    return req<TrafficPolicyItem>('/v1/ops/hub/traffic-policies', { method: 'POST', body: JSON.stringify(payload) })
-  },
-  deleteTrafficPolicy(namespaceId: string, policyCode: string) {
-    const q = new URLSearchParams({ namespaceId, policyCode })
-    return req<{ deleted: boolean }>(`/v1/ops/hub/traffic-policies?${q.toString()}`, { method: 'DELETE' })
-  },
-  getEnvoyXdsSnapshot(namespaceId = 'prod') {
-    return req<Record<string, any>>(`/v1/ops/hub/xds/snapshot?namespaceId=${encodeURIComponent(namespaceId || 'prod')}`)
-  },
-  // ==================== v2.0 四维拓扑、爆炸半径 & 时间机器 ====================
-  getTopologyGraph(namespaceId = 'prod') {
-    return req<TopologyGraph>(`/v1/ops/hub/topology?namespaceId=${encodeURIComponent(namespaceId || 'prod')}`)
-  },
-  simulateBlastRadius(namespaceId: string, targetNodeId: string) {
-    return req<BlastRadiusReport>('/v1/ops/hub/blast-radius', {
-      method: 'POST',
-      body: JSON.stringify({ namespaceId: namespaceId || 'prod', targetNodeId }),
-    })
-  },
-  listTimeline(namespaceId = '', plane = '', keyword = '', limit = 50) {
-    const q = new URLSearchParams({ limit: String(limit) })
-    if (namespaceId) q.set('namespaceId', namespaceId)
-    if (plane) q.set('plane', plane)
-    if (keyword) q.set('keyword', keyword)
-    return req<TimelineEventItem[]>(`/v1/ops/hub/timeline?${q.toString()}`)
-  },
-  listTimelineCloudEvents(namespaceId = '', limit = 20) {
-    const q = new URLSearchParams({ limit: String(limit) })
-    if (namespaceId) q.set('namespaceId', namespaceId)
-    return req<Array<Record<string, any>>>(`/v1/ops/hub/timeline/cloudevents?${q.toString()}`)
-  },
-  // ==================== v2.0 PQC-SPIFFE 零信任 CA & 自托管 MCP Server ====================
-  getSpiffeStatus() {
-    return req<PqcSpiffeStatus>('/v1/ops/hub/spiffe/status')
-  },
-  issueWorkloadSvid(payload: { namespaceId: string; workloadKind: string; workloadName: string; ttlSec: number }) {
-    return req<WorkloadSvidItem>('/v1/ops/hub/spiffe/issue', { method: 'POST', body: JSON.stringify(payload) })
-  },
-  verifyWorkloadSvid(token: string) {
-    return req<Record<string, any>>('/v1/ops/hub/spiffe/verify', { method: 'POST', body: JSON.stringify({ token }) })
-  },
-  revokeWorkloadSvid(svidId: string) {
-    return req<{ revoked: boolean; svidId: string }>('/v1/ops/hub/spiffe/revoke', {
-      method: 'POST',
-      body: JSON.stringify({ svidId }),
-    })
-  },
-  callSelfMcp(method: string, params: Record<string, any> = {}) {
-    return reqRaw<Record<string, any>>('/v1/ops/mcp', {
-      method: 'POST',
-      body: JSON.stringify({ jsonrpc: '2.0', id: Date.now(), method, params }),
-    })
   },
 }

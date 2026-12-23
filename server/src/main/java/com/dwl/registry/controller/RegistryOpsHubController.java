@@ -2,21 +2,20 @@ package com.dwl.registry.controller;
 
 import com.dwl.registry.config.RegistryAuthWebFilter;
 import com.dwl.registry.core.RegistryAiAssetStore;
+import com.dwl.registry.core.RegistryConfigGovernanceService;
 import com.dwl.registry.core.RegistryFeatureFlagStore;
-import com.dwl.registry.core.RegistryTimelineStore;
 import com.dwl.registry.core.RegistryTopologyAndBlastRadiusService;
+import com.dwl.registry.core.RegistryTraceTopologyService;
 import com.dwl.registry.core.RegistryTrafficPolicyStore;
+import com.dwl.registry.core.RegistryUnifiedSearchService;
 import com.dwl.registry.model.HubModels.AiAsset;
 import com.dwl.registry.model.HubModels.BlastRadiusReport;
 import com.dwl.registry.model.HubModels.FeatureFlag;
 import com.dwl.registry.model.HubModels.FlagEvaluationResult;
-import com.dwl.registry.model.HubModels.TimelineEvent;
 import com.dwl.registry.model.HubModels.TrafficPolicy;
-import com.dwl.registry.model.HubModels.WorkloadSvid;
 import com.dwl.registry.model.RegistryResult;
 import com.dwl.registry.model.SecurityModels.AuthPrincipal;
 import com.dwl.registry.security.RegistryAuditStore;
-import com.dwl.registry.security.RegistryPqcSpiffeCaService;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -30,9 +29,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 星枢 v2.0 新一代全域枢纽控制面控制器（/v1/ops/hub/**）：
- * 统一提供 AI MCP/A2A 资产、OpenFeature 特性开关、流量策略与 Envoy xDS v3、四维拓扑与爆炸半径推演、
- * 控制面时间机器以及 PQC-SPIFFE 后量子工作负载身份 CA 管理接口。
+ * 星枢精简版控制面控制器（/v1/ops/hub/**）：
+ * 仅保留核心活跃平面：AI/MCP 资产、特性开关、泳道/流量路由、拓扑与实测调用链、配置校验与跨环境对比、统一快搜。
  */
 @RestController
 @RequestMapping("/v1/ops/hub")
@@ -42,27 +40,30 @@ public class RegistryOpsHubController {
     private final RegistryFeatureFlagStore flagStore;
     private final RegistryTrafficPolicyStore trafficStore;
     private final RegistryTopologyAndBlastRadiusService topologyService;
-    private final RegistryTimelineStore timelineStore;
-    private final RegistryPqcSpiffeCaService spiffeCaService;
+    private final RegistryTraceTopologyService traceTopologyService;
+    private final RegistryConfigGovernanceService configGovernanceService;
+    private final RegistryUnifiedSearchService unifiedSearchService;
     private final RegistryAuditStore auditStore;
 
     public RegistryOpsHubController(RegistryAiAssetStore aiAssetStore,
                                     RegistryFeatureFlagStore flagStore,
                                     RegistryTrafficPolicyStore trafficStore,
                                     RegistryTopologyAndBlastRadiusService topologyService,
-                                    RegistryTimelineStore timelineStore,
-                                    RegistryPqcSpiffeCaService spiffeCaService,
+                                    RegistryTraceTopologyService traceTopologyService,
+                                    RegistryConfigGovernanceService configGovernanceService,
+                                    RegistryUnifiedSearchService unifiedSearchService,
                                     RegistryAuditStore auditStore) {
         this.aiAssetStore = aiAssetStore;
         this.flagStore = flagStore;
         this.trafficStore = trafficStore;
         this.topologyService = topologyService;
-        this.timelineStore = timelineStore;
-        this.spiffeCaService = spiffeCaService;
+        this.traceTopologyService = traceTopologyService;
+        this.configGovernanceService = configGovernanceService;
+        this.unifiedSearchService = unifiedSearchService;
         this.auditStore = auditStore;
     }
 
-    // ==================== 1. AI MCP Server & A2A Agent 资产平面 ====================
+    // ==================== 1. AI & MCP 资产 ====================
 
     @GetMapping("/ai-assets")
     public RegistryResult<List<AiAsset>> listAiAssets(
@@ -76,8 +77,10 @@ public class RegistryOpsHubController {
     @PostMapping("/ai-assets")
     public RegistryResult<AiAsset> saveAiAsset(@RequestBody AiAsset body, ServerWebExchange ex) {
         AuthPrincipal p = principal(ex);
-        AiAsset saved = aiAssetStore.upsert(body, p == null ? "admin" : p.username());
-        audit(ex, "AI_ASSET_UPSERT", saved.getNamespaceId() + "/" + saved.getAssetCode(), "MEDIUM",
+        String ns = str(body.getNamespaceId(), "prod");
+        checkNs(p, ns);
+        AiAsset saved = aiAssetStore.upsert(body, op(p));
+        audit(ex, "AI_ASSET", "AI_ASSET_UPSERT", ns + "/" + saved.getAssetCode(), "MEDIUM",
                 "保存 AI 资产 [" + saved.getAssetType() + "] " + saved.getAssetName());
         return RegistryResult.ok(saved);
     }
@@ -88,27 +91,35 @@ public class RegistryOpsHubController {
             @RequestParam String assetCode,
             ServerWebExchange ex) {
         AuthPrincipal p = principal(ex);
-        boolean ok = aiAssetStore.delete(namespaceId, assetCode, p == null ? "admin" : p.username());
-        audit(ex, "AI_ASSET_DELETE", namespaceId + "/" + assetCode, "HIGH", "删除 AI 资产 deleted=" + ok);
+        checkNs(p, namespaceId);
+        boolean ok = aiAssetStore.delete(namespaceId, assetCode, op(p));
+        audit(ex, "AI_ASSET", "AI_ASSET_DELETE", namespaceId + "/" + assetCode, "HIGH", "删除 AI 资产 deleted=" + ok);
         return RegistryResult.ok(Map.of("deleted", ok));
     }
 
     @PostMapping("/ai-assets/probe")
-    public RegistryResult<AiAsset> probeAiAsset(@RequestBody Map<String, String> body) {
-        String ns = body.getOrDefault("namespaceId", "prod");
-        String code = body.getOrDefault("assetCode", "");
+    public RegistryResult<AiAsset> probeAiAsset(@RequestBody Map<String, String> body, ServerWebExchange ex) {
+        String ns = str(body.get("namespaceId"), "prod");
+        String code = str(body.get("assetCode"), "");
+        checkNs(principal(ex), ns);
         return RegistryResult.ok(aiAssetStore.probeAndSyncProtocol(ns, code));
     }
 
-    @PostMapping("/ai-assets/seed-demo")
-    public RegistryResult<Map<String, Object>> seedAiDemo(
-            @RequestParam(defaultValue = "prod") String namespaceId, ServerWebExchange ex) {
-        AuthPrincipal p = principal(ex);
-        int cnt = aiAssetStore.seedDemoAssets(namespaceId, p == null ? "admin" : p.username());
-        return RegistryResult.ok(Map.of("seeded", cnt));
+    @PostMapping("/ai-assets/probe-all")
+    public RegistryResult<Map<String, Object>> probeAllAiAssets(
+            @RequestParam(defaultValue = "prod") String namespaceId,
+            ServerWebExchange ex) {
+        checkNs(principal(ex), namespaceId);
+        int count = 0;
+        for (AiAsset a : aiAssetStore.listAssets(namespaceId, null, null, null)) {
+            if (!a.isEnabled()) continue;
+            aiAssetStore.probeAndSyncProtocol(a.getNamespaceId(), a.getAssetCode());
+            count++;
+        }
+        return RegistryResult.ok(Map.of("probed", count));
     }
 
-    // ==================== 2. CNCF OpenFeature 特性开关引擎 ====================
+    // ==================== 2. OpenFeature 特性开关 ====================
 
     @GetMapping("/flags")
     public RegistryResult<List<FeatureFlag>> listFlags(
@@ -120,9 +131,11 @@ public class RegistryOpsHubController {
     @PostMapping("/flags")
     public RegistryResult<FeatureFlag> saveFlag(@RequestBody FeatureFlag body, ServerWebExchange ex) {
         AuthPrincipal p = principal(ex);
-        FeatureFlag saved = flagStore.upsert(body, p == null ? "admin" : p.username());
-        audit(ex, "FLAG_UPSERT", saved.getNamespaceId() + "/" + saved.getFlagKey(), "MEDIUM",
-                "更新特性开关 enabled=" + saved.isEnabled() + ", rollout=" + saved.getRolloutPercent() + "%");
+        String ns = str(body.getNamespaceId(), "prod");
+        checkNs(p, ns);
+        FeatureFlag saved = flagStore.upsert(body, op(p));
+        audit(ex, "FLAG", "FLAG_UPSERT", ns + "/" + saved.getFlagKey(), "MEDIUM",
+                "保存特性开关 enabled=" + saved.isEnabled() + ", rollout=" + saved.getRolloutPercent() + "%");
         return RegistryResult.ok(saved);
     }
 
@@ -132,25 +145,26 @@ public class RegistryOpsHubController {
             @RequestParam String flagKey,
             ServerWebExchange ex) {
         AuthPrincipal p = principal(ex);
-        boolean ok = flagStore.delete(namespaceId, flagKey, p == null ? "admin" : p.username());
-        audit(ex, "FLAG_DELETE", namespaceId + "/" + flagKey, "HIGH", "删除特性开关 deleted=" + ok);
+        checkNs(p, namespaceId);
+        boolean ok = flagStore.delete(namespaceId, flagKey, op(p));
+        audit(ex, "FLAG", "FLAG_DELETE", namespaceId + "/" + flagKey, "HIGH", "删除特性开关 deleted=" + ok);
         return RegistryResult.ok(Map.of("deleted", ok));
     }
 
     @PostMapping("/flags/evaluate")
     public RegistryResult<FlagEvaluationResult> evaluateFlag(@RequestBody Map<String, Object> body) {
-        String ns = String.valueOf(body.getOrDefault("namespaceId", "prod"));
-        String key = String.valueOf(body.getOrDefault("flagKey", ""));
-        String target = String.valueOf(body.getOrDefault("targetingKey", "demo-user"));
+        String ns = str(body.get("namespaceId"), "prod");
+        String flagKey = str(body.get("flagKey"), "");
+        String target = str(body.get("targetingKey"), "anonymous");
         @SuppressWarnings("unchecked")
         Map<String, Object> ctx = body.get("context") instanceof Map<?, ?> m ? (Map<String, Object>) m : Map.of();
-        return RegistryResult.ok(flagStore.evaluate(ns, key, target, ctx));
+        return RegistryResult.ok(flagStore.evaluate(ns, flagKey, target, ctx));
     }
 
-    // ==================== 3. 实时流量治理策略 & Envoy xDS v3 快照 ====================
+    // ==================== 3. 泳道 / 流量路由策略 ====================
 
     @GetMapping("/traffic-policies")
-    public RegistryResult<List<TrafficPolicy>> listPolicies(
+    public RegistryResult<List<TrafficPolicy>> listTrafficPolicies(
             @RequestParam(required = false) String namespaceId,
             @RequestParam(required = false) String serviceName,
             @RequestParam(required = false) String policyType) {
@@ -158,107 +172,116 @@ public class RegistryOpsHubController {
     }
 
     @PostMapping("/traffic-policies")
-    public RegistryResult<TrafficPolicy> savePolicy(@RequestBody TrafficPolicy body, ServerWebExchange ex) {
+    public RegistryResult<TrafficPolicy> saveTrafficPolicy(@RequestBody TrafficPolicy body, ServerWebExchange ex) {
         AuthPrincipal p = principal(ex);
-        TrafficPolicy saved = trafficStore.upsert(body, p == null ? "admin" : p.username());
-        audit(ex, "TRAFFIC_POLICY_UPSERT", saved.getServiceName() + "/" + saved.getPolicyCode(), "HIGH",
-                "发布流量策略 [" + saved.getPolicyType() + "]");
+        String ns = str(body.getNamespaceId(), "prod");
+        checkNs(p, ns);
+        TrafficPolicy saved = trafficStore.upsert(body, op(p));
+        audit(ex, "TRAFFIC", "TRAFFIC_POLICY_UPSERT", ns + "/" + saved.getServiceName() + "/" + saved.getPolicyCode(),
+                "HIGH", "保存流量策略 type=" + saved.getPolicyType() + ", enabled=" + saved.isEnabled());
         return RegistryResult.ok(saved);
     }
 
     @DeleteMapping("/traffic-policies")
-    public RegistryResult<Map<String, Object>> deletePolicy(
+    public RegistryResult<Map<String, Object>> deleteTrafficPolicy(
             @RequestParam(defaultValue = "prod") String namespaceId,
             @RequestParam String policyCode,
             ServerWebExchange ex) {
         AuthPrincipal p = principal(ex);
-        boolean ok = trafficStore.delete(namespaceId, policyCode, p == null ? "admin" : p.username());
-        audit(ex, "TRAFFIC_POLICY_DELETE", namespaceId + "/" + policyCode, "HIGH", "删除流量策略 deleted=" + ok);
+        checkNs(p, namespaceId);
+        boolean ok = trafficStore.delete(namespaceId, policyCode, op(p));
+        audit(ex, "TRAFFIC", "TRAFFIC_POLICY_DELETE", namespaceId + "/" + policyCode, "HIGH", "删除流量策略 deleted=" + ok);
         return RegistryResult.ok(Map.of("deleted", ok));
     }
 
-    @GetMapping("/xds/snapshot")
-    public RegistryResult<Map<String, Object>> envoyXdsSnapshot(
-            @RequestParam(defaultValue = "prod") String namespaceId) {
-        return RegistryResult.ok(trafficStore.buildEnvoyXdsSnapshot(namespaceId));
-    }
-
-    // ==================== 4. 四维全域拓扑图 & 变更爆炸半径推演 ====================
+    // ==================== 4. 实时拓扑与爆炸半径 ====================
 
     @GetMapping("/topology")
-    public RegistryResult<Map<String, Object>> topology(
-            @RequestParam(defaultValue = "prod") String namespaceId) {
+    public RegistryResult<Map<String, Object>> topology(@RequestParam(defaultValue = "prod") String namespaceId) {
         return RegistryResult.ok(topologyService.buildTopologyGraph(namespaceId));
     }
 
-    @PostMapping("/blast-radius")
-    public RegistryResult<BlastRadiusReport> simulateBlastRadius(@RequestBody Map<String, String> body) {
-        String ns = body.getOrDefault("namespaceId", "prod");
-        String target = body.getOrDefault("targetNodeId", "");
-        return RegistryResult.ok(topologyService.simulateBlastRadius(ns, target));
+    @PostMapping("/topology/blast-radius")
+    public RegistryResult<BlastRadiusReport> blastRadius(@RequestBody Map<String, String> body) {
+        String ns = str(body.get("namespaceId"), "prod");
+        String targetNodeId = str(body.get("targetNodeId"), "");
+        return RegistryResult.ok(topologyService.simulateBlastRadius(ns, targetNodeId));
     }
 
-    // ==================== 5. 控制面时间机器（Time-Machine） ====================
+    @GetMapping("/topology/trace-edges")
+    public RegistryResult<List<Map<String, Object>>> listTraceEdges(
+            @RequestParam(defaultValue = "prod") String namespaceId,
+            @RequestParam(defaultValue = "1440") int maxAgeMinutes,
+            @RequestParam(defaultValue = "1") long minCalls) {
+        return RegistryResult.ok(traceTopologyService.listEdges(namespaceId, maxAgeMinutes, minCalls));
+    }
 
-    @GetMapping("/timeline")
-    public RegistryResult<List<TimelineEvent>> timeline(
+    @DeleteMapping("/topology/trace-edges")
+    public RegistryResult<Map<String, Object>> deleteTraceEdge(
+            @RequestParam(defaultValue = "prod") String namespaceId,
+            @RequestParam String sourceService,
+            @RequestParam String targetService,
+            @RequestParam(defaultValue = "HTTP") String protocol,
+            ServerWebExchange ex) {
+        checkNs(principal(ex), namespaceId);
+        boolean ok = traceTopologyService.deleteEdge(namespaceId, sourceService, targetService, protocol);
+        return RegistryResult.ok(Map.of("deleted", ok));
+    }
+
+    // ==================== 5. 配置校验与跨环境对比 ====================
+
+    @PostMapping("/configs/lint")
+    public RegistryResult<Map<String, Object>> lintConfig(@RequestBody Map<String, Object> body) {
+        String content = body.get("content") == null ? "" : String.valueOf(body.get("content"));
+        String contentType = str(body.get("contentType"), "yaml");
+        boolean encrypted = Boolean.TRUE.equals(body.get("encrypted"));
+        return RegistryResult.ok(configGovernanceService.lintConfig(content, contentType, encrypted));
+    }
+
+    @GetMapping("/configs/cross-diff")
+    public RegistryResult<Map<String, Object>> crossDiff(
+            @RequestParam(defaultValue = "dev") String sourceNamespace,
+            @RequestParam(defaultValue = "prod") String targetNamespace,
+            @RequestParam(defaultValue = "DEFAULT_GROUP") String groupName,
+            @RequestParam(required = false) String dataId,
+            @RequestParam(defaultValue = "true") boolean maskSensitive) {
+        return RegistryResult.ok(configGovernanceService.diffAcrossNamespaces(
+                sourceNamespace, targetNamespace, groupName, dataId, maskSensitive));
+    }
+
+    // ==================== 6. 统一 6 平面快搜 ====================
+
+    @GetMapping("/search")
+    public RegistryResult<List<Map<String, Object>>> search(
+            @RequestParam(defaultValue = "") String q,
             @RequestParam(required = false) String namespaceId,
-            @RequestParam(required = false) String plane,
-            @RequestParam(required = false) String keyword,
-            @RequestParam(defaultValue = "50") int limit) {
-        return RegistryResult.ok(timelineStore.query(namespaceId, plane, keyword, limit));
-    }
-
-    @GetMapping("/timeline/cloudevents")
-    public RegistryResult<List<Map<String, Object>>> timelineCloudEvents(
-            @RequestParam(required = false) String namespaceId,
-            @RequestParam(defaultValue = "20") int limit) {
-        List<Map<String, Object>> out = timelineStore.query(namespaceId, null, null, limit)
-                .stream().map(timelineStore::toCloudEvent).toList();
-        return RegistryResult.ok(out);
-    }
-
-    // ==================== 6. PQC-SPIFFE 后量子工作负载身份 CA ====================
-
-    @GetMapping("/spiffe/status")
-    public RegistryResult<Map<String, Object>> spiffeStatus() {
-        return RegistryResult.ok(spiffeCaService.caStatus());
-    }
-
-    @PostMapping("/spiffe/issue")
-    public RegistryResult<WorkloadSvid> issueSvid(@RequestBody Map<String, Object> body, ServerWebExchange ex) {
-        AuthPrincipal p = principal(ex);
-        String ns = String.valueOf(body.getOrDefault("namespaceId", "prod"));
-        String kind = String.valueOf(body.getOrDefault("workloadKind", "service"));
-        String name = String.valueOf(body.getOrDefault("workloadName", ""));
-        long ttl = body.get("ttlSec") instanceof Number n ? n.longValue() : 3600L;
-        WorkloadSvid svid = spiffeCaService.issueSvid(ns, kind, name, ttl, p == null ? "admin" : p.username());
-        audit(ex, "SVID_ISSUE", svid.getSpiffeId(), "MEDIUM", "签发后量子 ML-DSA-65 SVID ttl=" + ttl + "s");
-        return RegistryResult.ok(svid);
-    }
-
-    @PostMapping("/spiffe/verify")
-    public RegistryResult<Map<String, Object>> verifySvid(@RequestBody Map<String, String> body) {
-        return RegistryResult.ok(spiffeCaService.verifySvid(body.getOrDefault("token", "")));
-    }
-
-    @PostMapping("/spiffe/revoke")
-    public RegistryResult<Map<String, Object>> revokeSvid(@RequestBody Map<String, String> body, ServerWebExchange ex) {
-        AuthPrincipal p = principal(ex);
-        String svidId = body.getOrDefault("svidId", "");
-        spiffeCaService.revokeSvid(svidId, p == null ? "admin" : p.username());
-        audit(ex, "SVID_REVOKE", svidId, "HIGH", "紧急吊销后量子工作负载身份");
-        return RegistryResult.ok(Map.of("revoked", true, "svidId", svidId));
+            @RequestParam(defaultValue = "30") int limit) {
+        return RegistryResult.ok(unifiedSearchService.search(q, namespaceId, limit));
     }
 
     private static AuthPrincipal principal(ServerWebExchange ex) {
         return ex == null ? null : ex.getAttribute(RegistryAuthWebFilter.ATTR_PRINCIPAL);
     }
 
-    private void audit(ServerWebExchange ex, String action, String target, String risk, String detail) {
+    private static void checkNs(AuthPrincipal p, String ns) {
+        if (p != null && !p.allowsNamespace(ns)) {
+            throw new IllegalArgumentException("当前账号无权操作命名空间: " + ns);
+        }
+    }
+
+    private static String op(AuthPrincipal p) {
+        return p == null || p.username() == null || p.username().isBlank() ? "admin" : p.username();
+    }
+
+    private void audit(ServerWebExchange ex, String module, String act, String target, String risk, String detail) {
         AuthPrincipal p = principal(ex);
-        String ip = ex == null ? "" : String.valueOf(ex.getAttributes().getOrDefault(RegistryAuthWebFilter.ATTR_CLIENT_IP, ""));
-        auditStore.record(p == null ? "system" : p.username(), p == null ? "SYSTEM" : p.roleCode(),
-                ip, "HUB_V2", action, target, risk, "SUCCESS", detail);
+        String ip = ex == null ? "" : ex.getAttribute(RegistryAuthWebFilter.ATTR_CLIENT_IP);
+        auditStore.record(op(p), p == null ? "" : p.roleCode(), ip, module, act, target, risk, "SUCCESS", detail);
+    }
+
+    private static String str(Object v, String fallback) {
+        if (v == null) return fallback;
+        String s = String.valueOf(v).trim();
+        return s.isEmpty() ? fallback : s;
     }
 }

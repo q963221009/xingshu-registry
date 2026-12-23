@@ -12,9 +12,9 @@
   </div>
   <LoginView v-else-if="!authed" @authenticated="onAuthenticated" />
   <div v-else class="starhub-app" :class="[{ collapsed: sidebarCollapsed, embedded: isEmbedded }, `density-${density}`]">
-    <!-- 左侧精工导览侧栏 -->
+    <!-- 左侧 6 项极简扁平菜单 -->
     <aside class="app-sidebar">
-      <div class="sidebar-brand" @click="activeTab = 'overview'">
+      <div class="sidebar-brand" @click="switchTab('overview')">
         <div class="brand-logo" aria-hidden="true">
           <svg viewBox="0 0 36 36" fill="none">
             <rect x="2" y="2" width="32" height="32" rx="10" fill="url(#sideMark)" />
@@ -33,14 +33,13 @@
         </div>
         <div v-if="!sidebarCollapsed" class="brand-meta">
           <div class="brand-cn">星枢 · XingShu</div>
-          <div class="brand-sub">v2.0 云原生与 AI 控制面枢纽</div>
+          <div class="brand-sub">服务注册与配置中心</div>
         </div>
       </div>
 
       <nav class="sidebar-nav">
-        <div v-if="!sidebarCollapsed" class="nav-group-label">四维资产枢纽</div>
         <button
-          v-for="tab in primaryTabs"
+          v-for="tab in navTabs"
           :key="tab.key"
           class="side-item"
           :class="{ active: activeTab === tab.key }"
@@ -53,49 +52,20 @@
           <span v-if="!sidebarCollapsed" class="side-text">{{ tab.label }}</span>
           <span v-if="!sidebarCollapsed && tab.badge !== undefined" class="side-badge mono">{{ tab.badge }}</span>
         </button>
-
-        <div v-if="!sidebarCollapsed" class="nav-group-label" style="margin-top: 16px">新一代控制面</div>
-        <button
-          v-for="tab in nextGenTabs"
-          :key="tab.key"
-          class="side-item"
-          :class="{ active: activeTab === tab.key }"
-          :title="tab.label"
-          @click="switchTab(tab.key)"
-        >
-          <span class="side-icon" :class="tab.tone">
-            <el-icon><component :is="tab.icon" /></el-icon>
-          </span>
-          <span v-if="!sidebarCollapsed" class="side-text">{{ tab.label }}</span>
-          <span v-if="!sidebarCollapsed && tab.badge !== undefined" class="side-badge mono">{{ tab.badge }}</span>
-        </button>
-
-        <template v-if="canWrite">
-          <div v-if="!sidebarCollapsed" class="nav-group-label" style="margin-top: 16px">安全运维</div>
-          <button
-            class="side-item"
-            :class="{ active: activeTab === 'security' }"
-            title="用户与安全中心"
-            @click="switchTab('security')"
-          >
-            <span class="side-icon violet">
-              <el-icon><Lock /></el-icon>
-            </span>
-            <span v-if="!sidebarCollapsed" class="side-text">用户与安全中心</span>
-          </button>
-        </template>
       </nav>
 
-      <!-- 侧栏底部集群实时态 -->
       <div class="sidebar-foot">
         <div v-if="!sidebarCollapsed" class="cluster-mini">
           <div class="mini-row">
             <span class="reg-pill ok" style="height: 22px; font-size: 11px">
-              <i class="dot pulse" />{{ overview?.clusterMode === 'STANDALONE' ? '单节点运行' : `${overview?.clusterNodeCount ?? 1} 节点集群` }}
+              <i class="dot pulse" />{{ overview?.clusterMode === 'STANDALONE' ? '单节点运行' : `${overview?.clusterNodeCount ?? 1} 节点在线` }}
             </span>
             <span class="mono mini-port">:{{ overview?.grpcPort ?? 9009 }}</span>
           </div>
-          <div class="mini-node mono" :title="overview?.nodeId">{{ overview?.nodeId || '自动识别中...' }}</div>
+          <div class="mini-sec mono" :title="viaGatewayAppId ? `经业务网关双向授权 · ${viaGatewayAppId}` : '全站采用 NIST ML-KEM-768 + ML-DSA-65 + AES-256-GCM 双向抗量子隧道'">
+            <el-icon size="12"><Lock /></el-icon>
+            {{ viaGatewayAppId ? `双向网关 · ${viaGatewayAppId}` : (overview?.pqcMode === 'STRICT_PQC_ONLY' ? '抗量子单轨' : '后量子隧道') }}
+          </div>
         </div>
         <el-tooltip v-else :content="`${overview?.clusterNodeCount ?? 1} 节点在线 · gRPC :${overview?.grpcPort ?? 9009}`" placement="right">
           <div class="mini-dot-only"><span class="dot-green" /></div>
@@ -103,33 +73,20 @@
       </div>
     </aside>
 
-    <!-- 右侧 100% 全屏宽幅工作区 -->
+    <!-- 右侧主工作区 -->
     <div class="app-stage">
       <header class="stage-topbar">
         <div class="topbar-left">
           <el-button class="collapse-btn" size="small" text @click="sidebarCollapsed = !sidebarCollapsed">
             <el-icon size="18"><Expand v-if="sidebarCollapsed" /><Fold v-else /></el-icon>
           </el-button>
-          <div class="page-heading">
-            <h1>{{ currentMeta.title }}</h1>
-            <el-tooltip :content="currentMeta.desc" placement="bottom">
-              <span class="page-sub">{{ currentMeta.desc }}</span>
-            </el-tooltip>
-          </div>
+          <h1>{{ currentTitle }}</h1>
         </div>
 
         <div class="topbar-right">
-          <!-- 全局快捷命令面板入口 -->
-          <button class="cmd-trigger" @click="cmdOpen = true" title="打开全局快速搜索 (Ctrl+K)">
-            <el-icon><Search /></el-icon>
-            <span class="cmd-placeholder">快速定位服务 / 配置...</span>
-            <kbd class="cmd-key mono">Ctrl K</kbd>
-          </button>
-
-          <!-- 全局命名空间上下文切换器 -->
-          <div class="ns-global-box" title="切换全局命名空间，自动同步微服务、前端应用与配置列表">
+          <div class="ns-global-box" title="全局命名空间：自动同步到全部页面">
             <span class="ns-lbl">空间</span>
-            <el-select v-model="globalNs" size="small" style="width: 128px" class="ns-select">
+            <el-select v-model="globalNs" size="small" style="width: 132px" class="ns-select">
               <el-option label="全部空间" value="" />
               <el-option
                 v-for="item in namespaces"
@@ -140,57 +97,24 @@
             </el-select>
           </div>
 
-          <!-- 列表密度与自动刷新设置 -->
-          <el-dropdown trigger="click" @command="onPrefCommand">
-            <el-button size="small" class="icon-btn" title="列表密度与自动刷新设置">
-              <el-icon><Setting /></el-icon>
-            </el-button>
-            <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item disabled style="font-size: 11px; color: #94a3b8">列表视图密度</el-dropdown-item>
-                <el-dropdown-item command="density:compact">{{ density === 'compact' ? '✓ ' : '' }}紧凑模式（高密度）</el-dropdown-item>
-                <el-dropdown-item command="density:default">{{ density === 'default' ? '✓ ' : '' }}标准模式（推荐）</el-dropdown-item>
-                <el-dropdown-item command="density:comfortable">{{ density === 'comfortable' ? '✓ ' : '' }}舒适模式（宽行距）</el-dropdown-item>
-                <el-dropdown-item divided disabled style="font-size: 11px; color: #94a3b8">集群遥测轮询</el-dropdown-item>
-                <el-dropdown-item command="poll:0">{{ pollSec === 0 ? '✓ ' : '' }}暂停自动刷新</el-dropdown-item>
-                <el-dropdown-item command="poll:5">{{ pollSec === 5 ? '✓ ' : '' }}每 5 秒刷新</el-dropdown-item>
-                <el-dropdown-item command="poll:10">{{ pollSec === 10 ? '✓ ' : '' }}每 10 秒刷新</el-dropdown-item>
-                <el-dropdown-item command="poll:30">{{ pollSec === 30 ? '✓ ' : '' }}每 30 秒刷新</el-dropdown-item>
-              </el-dropdown-menu>
-            </template>
-          </el-dropdown>
+          <button class="cmd-trigger" @click="sdkGuideOpen = true" title="SDK 与协议接入指南">
+            <el-icon><Document /></el-icon>
+            <span class="cmd-placeholder">接入指南</span>
+          </button>
 
-          <el-tooltip content="立即刷新集群数据" placement="bottom">
-            <el-button size="small" class="icon-btn" :loading="refreshing" @click="refreshMeta">
+          <button class="cmd-trigger" @click="cmdOpen = true" title="全局搜索 (Ctrl+K)">
+            <el-icon><Search /></el-icon>
+            <span class="cmd-placeholder">搜索服务 / 配置...</span>
+            <kbd class="cmd-key mono">Ctrl K</kbd>
+          </button>
+
+          <el-tooltip content="刷新当前数据" placement="bottom">
+            <el-button size="small" class="icon-btn" :loading="refreshing" @click="refreshAll">
               <el-icon v-if="!refreshing"><Refresh /></el-icon>
             </el-button>
           </el-tooltip>
 
-          <el-tooltip v-if="!isEmbedded" :content="isFullscreen ? '退出全屏' : '进入浏览器全屏视图'" placement="bottom">
-            <el-button size="small" class="icon-btn" @click="toggleFullscreen">
-              <el-icon><FullScreen /></el-icon>
-            </el-button>
-          </el-tooltip>
-
-          <span
-            v-if="viaGatewayAppId"
-            class="reg-pill ok pqc-badge"
-            :title="`集成嵌入模式：全流量经平台业务网关双向鉴权（${viaGatewayAppId} ↔ ${profile?.appKey || 'platform_ops'}）`"
-          >
-            <i class="dot pulse" />双向网关 · {{ viaGatewayAppId }}
-          </span>
-          <span
-            v-else-if="profile?.authSource === 'APP_INTEGRATION'"
-            class="reg-pill info pqc-badge"
-            :title="`通过应用集成 (${profile.appKey}) 免密接入，审计精确记录操作人 ${profile.username}`"
-          >
-            <i class="dot" />应用集成免密
-          </span>
-          <span v-else class="reg-pill ok pqc-badge" title="全站采用 NIST ML-KEM-768 + ML-DSA-65 + AES-256-GCM 双向抗量子隧道">
-            <i class="dot pulse" />{{ overview?.pqcMode === 'STRICT_PQC_ONLY' ? '抗量子单轨' : '后量子隧道' }}
-          </span>
-
-          <el-dropdown v-if="!isEmbedded" trigger="click" @command="onUserCommand">
+          <el-dropdown trigger="click" @command="onUserCommand">
             <button class="user-chip">
               <span class="avatar">{{ (profile?.displayName || profile?.username || '管').slice(0, 1).toUpperCase() }}</span>
               <span class="u-info">
@@ -201,18 +125,21 @@
             </button>
             <template #dropdown>
               <el-dropdown-menu>
-                <el-dropdown-item v-if="profile?.authSource !== 'APP_INTEGRATION'" command="pwd">修改个人密码</el-dropdown-item>
-                <el-dropdown-item command="logout" :divided="profile?.authSource !== 'APP_INTEGRATION'">安全退出登录</el-dropdown-item>
+                <el-dropdown-item disabled style="font-size: 11px; color: #94a3b8">列表密度</el-dropdown-item>
+                <el-dropdown-item command="density:compact">{{ density === 'compact' ? '✓ ' : '' }}紧凑模式</el-dropdown-item>
+                <el-dropdown-item command="density:default">{{ density === 'default' ? '✓ ' : '' }}标准模式</el-dropdown-item>
+                <el-dropdown-item command="density:comfortable">{{ density === 'comfortable' ? '✓ ' : '' }}舒适模式</el-dropdown-item>
+                <el-dropdown-item divided disabled style="font-size: 11px; color: #94a3b8">自动刷新</el-dropdown-item>
+                <el-dropdown-item command="poll:0">{{ pollSec === 0 ? '✓ ' : '' }}暂停</el-dropdown-item>
+                <el-dropdown-item command="poll:10">{{ pollSec === 10 ? '✓ ' : '' }}每 10 秒</el-dropdown-item>
+                <el-dropdown-item command="poll:30">{{ pollSec === 30 ? '✓ ' : '' }}每 30 秒</el-dropdown-item>
+                <template v-if="!isEmbedded">
+                  <el-dropdown-item v-if="profile?.authSource !== 'APP_INTEGRATION'" divided command="pwd">修改密码</el-dropdown-item>
+                  <el-dropdown-item command="logout" :divided="profile?.authSource === 'APP_INTEGRATION'">退出登录</el-dropdown-item>
+                </template>
               </el-dropdown-menu>
             </template>
           </el-dropdown>
-          <div v-else class="user-chip static-chip">
-            <span class="avatar">{{ (profile?.displayName || profile?.username || '管').slice(0, 1).toUpperCase() }}</span>
-            <span class="u-info">
-              <span class="u-name">{{ profile?.displayName || profile?.username }}</span>
-              <span class="u-role">{{ roleLabel }}</span>
-            </span>
-          </div>
         </div>
       </header>
 
@@ -224,26 +151,18 @@
             :data="overview"
             :namespaces="namespaces"
             :can-write="canWrite"
-            @refresh="refreshMeta"
+            :refresh-tick="refreshTick"
+            @refresh="refreshAll"
             @navigate="onOverviewNavigate"
           />
           <ServicesTab
             v-else-if="activeTab === 'services'"
             key="services"
-            :namespaces="namespaces"
             :global-ns="globalNs"
             :initial-keyword="jumpKeyword"
-            :can-write="canWrite"
-            @update:global-ns="(v: string) => (globalNs = v)"
-          />
-          <FrontendTab
-            v-else-if="activeTab === 'frontend'"
-            key="frontend"
-            :namespaces="namespaces"
-            :global-ns="globalNs"
-            :initial-keyword="jumpKeyword"
-            :can-write="canWrite"
-            @update:global-ns="(v: string) => (globalNs = v)"
+            :initial-filter="servicesFilter"
+            :refresh-tick="refreshTick"
+            @open-service="openServiceDrawer"
           />
           <ConfigsTab
             v-else-if="activeTab === 'configs'"
@@ -251,31 +170,30 @@
             :namespaces="namespaces"
             :global-ns="globalNs"
             :initial-keyword="jumpKeyword"
+            :initial-sub-tab="configsSubTab"
+            :initial-open-config="pendingOpenConfig"
             :can-write="canWrite"
-            @update:global-ns="(v: string) => (globalNs = v)"
+            :refresh-tick="refreshTick"
+            @open-service="openServiceDrawer"
+            @consumed-open-config="pendingOpenConfig = null"
           />
-          <AiMeshTab
-            v-else-if="activeTab === 'aiMesh'"
-            key="aiMesh"
-            :namespaces="namespaces"
+          <AppsAiTab
+            v-else-if="activeTab === 'apps'"
+            key="apps"
             :global-ns="globalNs"
+            :initial-sub-tab="appsSubTab"
+            :initial-keyword="jumpKeyword"
             :can-write="canWrite"
-            @update:global-ns="(v: string) => (globalNs = v)"
-          />
-          <GovernanceHubTab
-            v-else-if="activeTab === 'governance'"
-            key="governance"
-            :namespaces="namespaces"
-            :global-ns="globalNs"
-            :can-write="canWrite"
-            @update:global-ns="(v: string) => (globalNs = v)"
+            :refresh-tick="refreshTick"
+            @open-service="openServiceDrawer"
           />
           <TopologyRadarTab
             v-else-if="activeTab === 'topology'"
             key="topology"
             :namespaces="namespaces"
             :global-ns="globalNs"
-            @update:global-ns="(v: string) => (globalNs = v)"
+            :can-write="canWrite"
+            @open-service="openServiceDrawer"
           />
           <UsersSecurityTab
             v-else
@@ -288,10 +206,30 @@
       </main>
     </div>
 
+    <!-- 统一右侧对象上下文抽屉 -->
+    <ServiceContextDrawer
+      v-model="ctxDrawerOpen"
+      :service-name="ctxServiceName"
+      :namespace-id="ctxNamespaceId"
+      :group-name="ctxGroupName"
+      :can-write="canWrite"
+      @open-config="onOpenConfigFromDrawer"
+      @open-flags="onOpenFlagsFromDrawer"
+      @switch-service="(p) => { ctxServiceName = p.serviceName; ctxNamespaceId = p.namespaceId }"
+      @updated="onDrawerUpdated"
+    />
+
     <!-- 全局 Ctrl+K 命令面板 -->
     <CommandPalette v-model="cmdOpen" :can-write="canWrite" @jump="onCommandJump" />
 
-    <!-- 居中模态框：自主改密 & 首次登录强改密 -->
+    <!-- 交互式 SDK 与协议接入指南抽屉 -->
+    <SdkGuideDrawer
+      v-model="sdkGuideOpen"
+      :namespace-id="globalNs || 'prod'"
+      :grpc-port="overview?.grpcPort ?? 9009"
+    />
+
+    <!-- 修改密码弹窗 -->
     <el-dialog
       v-model="pwdVisible"
       :title="forcedPwdReset ? '安全策略要求：首次登录必须修改初始密码' : '修改个人登录密码'"
@@ -335,7 +273,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import {
-  ArrowDown, Connection, Cpu, Document, Expand, Fold, FullScreen, Grid, Lock, MagicStick, Odometer, Refresh, Search, Setting, Share,
+  ArrowDown, Cpu, Document, Expand, Fold, Grid, Lock, Odometer, Refresh, Search, Share,
 } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import {
@@ -353,15 +291,14 @@ import { setGatewayBridge } from './api/pqcTransport'
 import LoginView from './components/LoginView.vue'
 import OverviewTab from './components/OverviewTab.vue'
 import ServicesTab from './components/ServicesTab.vue'
-import FrontendTab from './components/FrontendTab.vue'
 import ConfigsTab from './components/ConfigsTab.vue'
-import AiMeshTab from './components/AiMeshTab.vue'
-import GovernanceHubTab from './components/GovernanceHubTab.vue'
+import AppsAiTab from './components/AppsAiTab.vue'
 import TopologyRadarTab from './components/TopologyRadarTab.vue'
 import UsersSecurityTab from './components/UsersSecurityTab.vue'
-import CommandPalette, { type CommandTarget } from './components/CommandPalette.vue'
+import ServiceContextDrawer from './components/ServiceContextDrawer.vue'
+import CommandPalette, { type CommandTarget, type NavTab } from './components/CommandPalette.vue'
+import SdkGuideDrawer from './components/SdkGuideDrawer.vue'
 
-type TabKey = 'overview' | 'services' | 'frontend' | 'aiMesh' | 'configs' | 'governance' | 'topology' | 'security'
 type Density = 'compact' | 'default' | 'comfortable'
 
 const isEmbedded = ref(
@@ -373,16 +310,28 @@ const viaGatewayAppId = ref('')
 
 const authed = ref(Boolean(getToken()))
 const profile = ref<UserSessionProfile | null>(null)
-const activeTab = ref<TabKey>('overview')
+const activeTab = ref<NavTab>('overview')
 const sidebarCollapsed = ref(isEmbedded.value)
 const overview = ref<OverviewMetrics | null>(null)
 const namespaces = ref<NamespaceItem[]>([])
-const isFullscreen = ref(false)
 const refreshing = ref(false)
+const refreshTick = ref(0)
 
 const globalNs = ref('')
 const jumpKeyword = ref('')
+const servicesFilter = ref('ALL')
+const configsSubTab = ref('configs')
+const appsSubTab = ref('frontend')
+const pendingOpenConfig = ref<{ namespaceId: string; groupName: string; dataId: string; isNew?: boolean } | null>(null)
+
+// 统一对象上下文抽屉
+const ctxDrawerOpen = ref(false)
+const ctxServiceName = ref('')
+const ctxNamespaceId = ref('prod')
+const ctxGroupName = ref('DEFAULT_GROUP')
+
 const cmdOpen = ref(false)
+const sdkGuideOpen = ref(false)
 const density = ref<Density>((localStorage.getItem('dwl_reg_density') as Density) || 'default')
 const pollSec = ref<number>(Number(localStorage.getItem('dwl_reg_poll_sec') || '10'))
 
@@ -398,61 +347,109 @@ const roleLabel = computed(() => {
   return r === 'SUPER_ADMIN' ? '超级管理员' : r === 'OPERATOR' ? '运维操作员' : '只读观察者'
 })
 
-const primaryTabs = computed(() => [
-  { key: 'overview' as TabKey, label: '态势总览', icon: Odometer, tone: 'blue' },
-  { key: 'services' as TabKey, label: '后端微服务', icon: Cpu, tone: 'green', badge: overview.value?.serviceCount },
-  { key: 'frontend' as TabKey, label: '前端微应用', icon: Grid, tone: 'cyan', badge: overview.value?.frontendAppCount },
-  { key: 'aiMesh' as TabKey, label: 'AI & MCP 资产', icon: MagicStick, tone: 'violet', badge: overview.value?.aiAssetCount },
-  { key: 'configs' as TabKey, label: '配置中心', icon: Document, tone: 'amber', badge: overview.value?.configCount },
-])
+const navTabs = computed(() => {
+  const list: Array<{ key: NavTab; label: string; icon: any; tone: string; badge?: number }> = [
+    { key: 'overview', label: '总览', icon: Odometer, tone: 'blue' },
+    { key: 'services', label: '服务', icon: Cpu, tone: 'green', badge: overview.value?.serviceCount },
+    { key: 'configs', label: '配置', icon: Document, tone: 'amber', badge: overview.value?.configCount },
+    {
+      key: 'apps',
+      label: '应用与 AI',
+      icon: Grid,
+      tone: 'cyan',
+      badge: (overview.value?.frontendAppCount || 0) + (overview.value?.aiAssetCount || 0),
+    },
+    { key: 'topology', label: '拓扑', icon: Share, tone: 'violet' },
+  ]
+  if (canWrite.value) {
+    list.push({ key: 'security', label: '安全', icon: Lock, tone: 'violet' })
+  }
+  return list
+})
 
-const nextGenTabs = computed(() => [
-  {
-    key: 'governance' as TabKey,
-    label: '流量 · 开关 · SVID',
-    icon: Connection,
-    tone: 'blue',
-    badge: (overview.value?.featureFlagCount || 0) + (overview.value?.trafficPolicyCount || 0),
-  },
-  { key: 'topology' as TabKey, label: '全域拓扑 · 时间机器', icon: Share, tone: 'green' },
-])
-
-const pageMetaMap: Record<TabKey, { title: string; desc: string }> = {
-  overview: { title: '态势总览', desc: '集群实时健康度、多节点拓扑与命名空间隔离概览' },
-  services: { title: '后端微服务治理', desc: '实时实例展开治理、元数据标签编辑、批量摘流与推空保护' },
-  frontend: { title: '前端微应用纳管', desc: '列表/卡片双视图、主动探活、上下游健康联动与灰度清单模拟' },
-  aiMesh: { title: 'AI / MCP & A2A 资产平面', desc: '统一注册 MCP Server、A2A Agent 与模型端点，协议探活、能力发现与自托管 MCP 沙箱' },
-  configs: { title: '抗量子配置中心', desc: 'ML-KEM-768 加密落库、双轨灰度发布、监听者 MD5 一致性矩阵与跨空间克隆' },
-  governance: { title: '流量治理 · OpenFeature · 零信任 CA', desc: 'OpenFeature 特性开关与 SHA-256 分桶、流量策略与 Envoy xDS v3 编译、PQC-SPIFFE 身份颁发' },
-  topology: { title: '四维全域拓扑 · 爆炸半径 · 时间机器', desc: '跨前端/AI/微服务/配置实时依赖图谱、变更前爆炸半径推演与 CloudEvents 1.0 事件回放' },
-  security: { title: '用户与安全中心', desc: '安全态势、RBAC 角色与命名空间权限管理、全量操作审计' },
+const titleMap: Record<NavTab, string> = {
+  overview: '总览',
+  services: '服务',
+  configs: '配置',
+  apps: '应用与 AI',
+  topology: '拓扑',
+  security: '安全',
 }
-const currentMeta = computed(() => pageMetaMap[activeTab.value])
+const currentTitle = computed(() => titleMap[activeTab.value])
 
 let timer: number | undefined
+let ssoFallbackTimer: number | undefined
 
-function switchTab(tab: TabKey) {
+function switchTab(tab: NavTab) {
   jumpKeyword.value = ''
+  if (tab === 'services') servicesFilter.value = 'ALL'
   activeTab.value = tab
 }
 
-function onOverviewNavigate(payload: TabKey | { tab: TabKey; namespaceId?: string; keyword?: string }) {
-  if (typeof payload === 'string') {
-    switchTab(payload)
-    return
-  }
+function openServiceDrawer(payload: { serviceName: string; namespaceId: string; groupName?: string }) {
+  ctxServiceName.value = payload.serviceName
+  ctxNamespaceId.value = payload.namespaceId || globalNs.value || 'prod'
+  ctxGroupName.value = payload.groupName || 'DEFAULT_GROUP'
+  ctxDrawerOpen.value = true
+}
+
+function onOpenConfigFromDrawer(payload: { namespaceId: string; groupName: string; dataId: string; isNew?: boolean }) {
+  configsSubTab.value = 'configs'
+  activeTab.value = 'configs'
+  pendingOpenConfig.value = payload
+}
+
+function onOpenFlagsFromDrawer() {
+  configsSubTab.value = 'flags'
+  activeTab.value = 'configs'
+  ctxDrawerOpen.value = false
+}
+
+function onDrawerUpdated() {
+  refreshTick.value++
+  refreshMeta()
+}
+
+function onOverviewNavigate(payload: {
+  tab: NavTab
+  namespaceId?: string
+  filter?: string
+  subTab?: string
+  createConfig?: boolean
+}) {
   if (payload.namespaceId !== undefined) globalNs.value = payload.namespaceId
-  jumpKeyword.value = payload.keyword || ''
+  if (payload.tab === 'services') servicesFilter.value = payload.filter || 'ALL'
+  if (payload.tab === 'configs') {
+    configsSubTab.value = payload.subTab || 'configs'
+    if (payload.createConfig) {
+      pendingOpenConfig.value = {
+        namespaceId: payload.namespaceId || globalNs.value || 'prod',
+        groupName: 'DEFAULT_GROUP',
+        dataId: '',
+        isNew: true,
+      }
+    }
+  }
+  if (payload.tab === 'apps' && payload.subTab) {
+    appsSubTab.value = payload.subTab
+  }
   activeTab.value = payload.tab
 }
 
 function onCommandJump(target: CommandTarget) {
   if (target.namespaceId !== undefined) globalNs.value = target.namespaceId
+  if (target.subTab) {
+    if (target.tab === 'apps') appsSubTab.value = target.subTab
+    if (target.tab === 'configs') configsSubTab.value = target.subTab
+  }
   jumpKeyword.value = target.keyword || ''
   activeTab.value = target.tab
+  if (target.openService) {
+    openServiceDrawer({ serviceName: target.openService, namespaceId: target.namespaceId || globalNs.value || 'prod' })
+  }
 }
 
-function onPrefCommand(cmd: string) {
+function onUserCommand(cmd: string) {
   if (cmd.startsWith('density:')) {
     const val = cmd.slice(8) as Density
     density.value = val
@@ -465,7 +462,10 @@ function onPrefCommand(cmd: string) {
     localStorage.setItem('dwl_reg_poll_sec', String(sec))
     startPolling()
     ElMessage.success(sec === 0 ? '已暂停自动刷新' : `已切换为每 ${sec} 秒自动刷新`)
+    return
   }
+  if (cmd === 'pwd') openChangePwd(false)
+  if (cmd === 'logout') logout()
 }
 
 function onGlobalKeydown(e: KeyboardEvent) {
@@ -474,25 +474,6 @@ function onGlobalKeydown(e: KeyboardEvent) {
     e.preventDefault()
     cmdOpen.value = !cmdOpen.value
   }
-}
-
-function syncFullscreenState() {
-  isFullscreen.value = Boolean(document.fullscreenElement)
-}
-
-async function toggleFullscreen() {
-  try {
-    if (!document.fullscreenElement) {
-      await document.documentElement.requestFullscreen()
-    } else {
-      await document.exitFullscreen()
-    }
-  } catch {}
-}
-
-function onUserCommand(cmd: string) {
-  if (cmd === 'pwd') openChangePwd(false)
-  if (cmd === 'logout') logout()
 }
 
 async function refreshMeta() {
@@ -506,6 +487,11 @@ async function refreshMeta() {
   } finally {
     refreshing.value = false
   }
+}
+
+function refreshAll() {
+  refreshTick.value++
+  refreshMeta()
 }
 
 function startPolling() {
@@ -584,7 +570,7 @@ function isTrustedParentOrigin(origin: string): boolean {
   if (origin === window.location.origin) return true
   const extra = String((import.meta as any).env?.VITE_TRUSTED_PARENT_ORIGINS || '')
     .split(',')
-    .map((s: string) => s.trim())
+    .map((s) => s.trim())
     .filter(Boolean)
   if (extra.includes(origin)) return true
   if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) return true
@@ -596,8 +582,18 @@ function readHashTicket(): string {
   const m = hash.match(/sso_ticket=([^&]+)/)
   if (!m) return ''
   const ticket = decodeURIComponent(m[1])
-  // 立即从 URL 擦除一次性票据，避免残留在浏览器历史记录中
   window.history.replaceState(null, '', window.location.pathname + window.location.search)
+  return ticket
+}
+
+function readQueryTicket(): string {
+  const sp = new URLSearchParams(window.location.search)
+  const ticket = sp.get('ticket') || sp.get('sso_ticket') || ''
+  if (!ticket) return ''
+  sp.delete('ticket')
+  sp.delete('sso_ticket')
+  const qs = sp.toString()
+  window.history.replaceState(null, '', window.location.pathname + (qs ? `?${qs}` : '') + window.location.hash)
   return ticket
 }
 
@@ -608,13 +604,10 @@ async function exchangeSsoTicket(ticket: string) {
   try {
     const res = await registryApi.integrationLoginByTicket(ticket)
     setSession(res.token, res.username)
-    profile.value = res
-    authed.value = true
     ssoPending.value = false
-    await refreshMeta()
-    startPolling()
+    onAuthenticated(res)
   } catch (e: any) {
-    ssoError.value = e?.message || '应用集成票据校验失败'
+    ssoError.value = e?.message || '应用集成票据核验失败'
     if (!isEmbedded.value) {
       ssoPending.value = false
       ElMessage.error(ssoError.value)
@@ -622,43 +615,61 @@ async function exchangeSsoTicket(ticket: string) {
   }
 }
 
-function requestParentSso() {
-  if (!isEmbedded.value) return
-  ssoPending.value = true
-  ssoError.value = ''
-  try {
-    window.parent.postMessage({ type: 'dwl-registry-need-sso' }, '*')
-  } catch {}
+function clearSsoFallbackTimer() {
+  if (ssoFallbackTimer) {
+    window.clearTimeout(ssoFallbackTimer)
+    ssoFallbackTimer = undefined
+  }
 }
 
-function onParentMessage(ev: MessageEvent) {
-  if (!isTrustedParentOrigin(ev.origin)) return
-  const msg = ev.data
+function requestParentSso() {
+  ssoError.value = ''
+  ssoPending.value = true
+  try {
+    window.parent?.postMessage({ type: 'dwl-registry-need-sso' }, '*')
+  } catch {
+    ssoError.value = '无法与宿主窗口建立通信，请检查浏览器嵌入策略'
+  }
+}
+
+function mapNavigateTab(rawTab: string): NavTab {
+  if (rawTab === 'frontend' || rawTab === 'aiMesh') {
+    appsSubTab.value = rawTab === 'aiMesh' ? 'ai' : 'frontend'
+    return 'apps'
+  }
+  const validTabs: NavTab[] = ['overview', 'services', 'configs', 'apps', 'topology', 'security']
+  return validTabs.includes(rawTab as NavTab) ? (rawTab as NavTab) : 'overview'
+}
+
+async function handleSsoMessage(event: MessageEvent) {
+  if (!isTrustedParentOrigin(event.origin)) return
+  const msg = event.data
   if (!msg || typeof msg !== 'object') return
-  if (msg.type === 'dwl-registry-sso' && typeof msg.ticket === 'string' && msg.ticket.trim()) {
-    // 仅在集成嵌入模式下启用全流量过业务网关（独立访问绝不启用 gatewayBridge）
-    if (isEmbedded.value && msg.bidirectionalEnabled && msg.gatewayApiBase && msg.gatewayAppId && msg.gatewayAppKey) {
-      setGatewayBridge({
-        apiBase: String(msg.gatewayApiBase),
-        appId: String(msg.gatewayAppId),
-        appKey: String(msg.gatewayAppKey),
-      })
-      viaGatewayAppId.value = String(msg.gatewayAppId)
+  if (
+    (msg.type === 'dwl-registry-sso' || msg.type === 'dwl-registry-sso-ticket') &&
+    typeof msg.ticket === 'string' &&
+    msg.ticket.trim()
+  ) {
+    clearSsoFallbackTimer()
+    const apiBase = String(msg.gatewayApiBase || '').trim()
+    const appId = String(msg.gatewayAppId || '').trim()
+    const appKey = String(msg.gatewayAppKey || '').trim()
+    if (isEmbedded.value && msg.bidirectionalEnabled && apiBase && appId && appKey) {
+      setGatewayBridge({ apiBase, appId, appKey })
+      viaGatewayAppId.value = appId
     } else {
       setGatewayBridge(null)
       viaGatewayAppId.value = ''
     }
-    exchangeSsoTicket(msg.ticket.trim())
+    await exchangeSsoTicket(msg.ticket.trim())
+    return
   }
   if (msg.type === 'dwl-registry-navigate' && typeof msg.tab === 'string') {
-    activeTab.value = msg.tab as TabKey
+    activeTab.value = mapNavigateTab(msg.tab)
   }
 }
 
 onMounted(async () => {
-  document.addEventListener('fullscreenchange', syncFullscreenState)
-  window.addEventListener('keydown', onGlobalKeydown)
-  window.addEventListener('message', onParentMessage)
   setUnauthorizedHandler(() => {
     stopPolling()
     authed.value = false
@@ -668,154 +679,92 @@ onMounted(async () => {
     }
   })
   setPwdResetRequiredHandler(() => {
-    stopPolling()
-    openChangePwd(true)
+    if (authed.value) openChangePwd(true)
   })
+  window.addEventListener('keydown', onGlobalKeydown)
+  window.addEventListener('message', handleSsoMessage)
 
-  const hashTicket = readHashTicket()
-  if (hashTicket) {
-    await exchangeSsoTicket(hashTicket)
+  const initialTicket = readHashTicket() || readQueryTicket()
+  if (initialTicket) {
+    await exchangeSsoTicket(initialTicket)
     return
   }
 
   if (isEmbedded.value) {
-    // 嵌入主平台模式：优先通知宿主推送最新应用集成票据，做到零二次登录且身份与主平台实时一致
     ssoPending.value = true
     try {
-      window.parent.postMessage({ type: 'dwl-registry-ready' }, '*')
+      window.parent?.postMessage({ type: 'dwl-registry-ready' }, '*')
     } catch {}
-    // 兜底：若 2.5s 内宿主未推票但本地已有有效联邦会话，则自动恢复
-    window.setTimeout(async () => {
-      if (ssoPending.value && !ssoError.value && getToken()) {
+    ssoFallbackTimer = window.setTimeout(async () => {
+      if (!ssoPending.value || ssoError.value) return
+      if (getToken()) {
         try {
           const me = await registryApi.me()
-          profile.value = me
-          authed.value = true
           ssoPending.value = false
-          await refreshMeta()
-          startPolling()
+          onAuthenticated(me)
+          return
         } catch {
-          requestParentSso()
+          clearSession()
+          authed.value = false
         }
       }
+      requestParentSso()
     }, 2200)
     return
   }
 
-  if (authed.value) {
+  if (getToken()) {
     try {
       const me = await registryApi.me()
-      profile.value = me
-      if (me.pwdResetRequired) {
-        openChangePwd(true)
-      } else {
-        await refreshMeta()
-        startPolling()
-      }
+      onAuthenticated(me)
     } catch {
-      logout()
+      clearSession()
+      authed.value = false
     }
   }
 })
 
 onBeforeUnmount(() => {
   stopPolling()
-  document.removeEventListener('fullscreenchange', syncFullscreenState)
+  clearSsoFallbackTimer()
   window.removeEventListener('keydown', onGlobalKeydown)
-  window.removeEventListener('message', onParentMessage)
+  window.removeEventListener('message', handleSsoMessage)
 })
 </script>
 
 <style scoped lang="scss">
 .starhub-app {
-  width: 100vw;
+  display: flex;
   min-height: 100vh;
-  display: flex;
+  width: 100%;
   background: var(--reg-canvas);
-}
-
-.sso-boot-veil {
-  width: 100vw;
-  height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--reg-canvas);
-}
-
-.sso-card {
-  padding: 28px 34px;
-  border-radius: 16px;
-  background: var(--reg-surface);
-  border: 1px solid var(--reg-line);
-  box-shadow: var(--reg-shadow-raised);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  text-align: center;
-  max-width: 460px;
-}
-
-.sso-spinner {
-  width: 34px;
-  height: 34px;
-  border-radius: 999px;
-  border: 3px solid var(--reg-brand-wash);
-  border-top-color: var(--reg-brand-deep);
-  animation: sso-spin 800ms linear infinite;
-}
-
-@keyframes sso-spin {
-  to { transform: rotate(360deg); }
-}
-
-.sso-title { font-size: 15.5px; font-weight: 700; color: var(--reg-ink); }
-.sso-sub { font-size: 12px; color: var(--reg-ink-mute); }
-.sso-err {
-  margin-top: 8px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  color: var(--reg-coral-fg);
-  font-size: 12.5px;
-}
-
-.user-chip.static-chip {
-  cursor: default;
-  padding-right: 12px;
-  &:hover {
-    border-color: var(--reg-line);
-    background: var(--reg-surface);
-  }
 }
 
 .app-sidebar {
+  width: 212px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 14px 12px;
+  background: var(--reg-surface);
+  border-right: 1px solid var(--reg-line);
   position: sticky;
   top: 0;
   height: 100vh;
-  width: 232px;
-  flex-shrink: 0;
-  background: var(--reg-surface);
-  border-right: 1px solid var(--reg-line);
-  display: flex;
-  flex-direction: column;
-  transition: width 220ms cubic-bezier(0.16, 1, 0.3, 1);
-  z-index: 30;
+  transition: width 180ms ease;
 }
 
 .starhub-app.collapsed .app-sidebar {
-  width: 70px;
+  width: 68px;
+  align-items: center;
+  padding: 14px 8px;
 }
 
 .sidebar-brand {
-  height: 60px;
-  padding: 0 16px;
   display: flex;
   align-items: center;
-  gap: 11px;
-  border-bottom: 1px solid var(--reg-line);
+  gap: 10px;
+  padding: 4px 6px 18px;
   cursor: pointer;
 }
 
@@ -823,48 +772,42 @@ onBeforeUnmount(() => {
   width: 34px;
   height: 34px;
   flex-shrink: 0;
-  svg { width: 100%; height: 100%; display: block; }
+  svg { width: 100%; height: 100%; }
 }
 
-.brand-meta {
-  overflow: hidden;
-  white-space: nowrap;
-  .brand-cn { font-size: 15.5px; font-weight: 700; color: var(--reg-ink); letter-spacing: 0.02em; }
-  .brand-sub { font-size: 11px; color: var(--reg-ink-mute); margin-top: 1px; }
+.brand-cn {
+  font-size: 14.5px;
+  font-weight: 800;
+  color: var(--reg-ink);
+  letter-spacing: -0.01em;
 }
-
-.sidebar-nav {
-  flex: 1;
-  padding: 14px 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  overflow-y: auto;
-}
-
-.nav-group-label {
-  padding: 6px 10px 4px;
+.brand-sub {
   font-size: 11px;
-  font-weight: 600;
   color: var(--reg-ink-mute);
 }
 
+.sidebar-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+}
+
 .side-item {
-  width: 100%;
-  height: 40px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 10px;
-  background: transparent;
-  color: var(--reg-ink-body);
-  font-family: var(--reg-font-sans);
-  font-size: 13.5px;
-  font-weight: 600;
   display: flex;
   align-items: center;
   gap: 10px;
+  width: 100%;
+  height: 40px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--reg-ink-body);
+  font-size: 13.5px;
+  font-weight: 600;
   cursor: pointer;
-  transition: background-color 140ms ease-out, color 140ms ease-out;
+  transition: background 140ms ease, color 140ms ease;
   &:hover {
     background: var(--reg-sunken);
     color: var(--reg-ink);
@@ -875,80 +818,75 @@ onBeforeUnmount(() => {
   }
 }
 
+.starhub-app.collapsed .side-item {
+  justify-content: center;
+  padding: 0;
+  width: 42px;
+}
+
 .side-icon {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex-shrink: 0;
-  font-size: 15px;
-  &.blue { background: var(--reg-blue-bg); color: var(--reg-blue-fg); }
-  &.green { background: var(--reg-green-bg); color: var(--reg-green-fg); }
-  &.cyan { background: var(--reg-cyan-bg); color: var(--reg-cyan-fg); }
-  &.amber { background: var(--reg-amber-bg); color: var(--reg-amber-fg); }
-  &.violet { background: var(--reg-violet-bg); color: var(--reg-violet-fg); }
+  width: 24px;
+  height: 24px;
+  font-size: 16px;
 }
 
 .side-text {
   flex: 1;
   text-align: left;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .side-badge {
   font-size: 11px;
-  padding: 2px 7px;
+  font-weight: 700;
+  padding: 1px 7px;
   border-radius: 999px;
-  background: rgba(43, 69, 197, 0.08);
+  background: var(--reg-sunken);
+  color: var(--reg-ink-mute);
+}
+.side-item.active .side-badge {
+  background: rgba(43, 69, 197, 0.14);
   color: var(--reg-brand-deep);
 }
 
 .sidebar-foot {
-  padding: 12px;
+  padding-top: 12px;
   border-top: 1px solid var(--reg-line);
 }
-
 .cluster-mini {
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: var(--reg-sunken);
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
-
 .mini-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
-
-.mini-port,
-.mini-node {
-  font-size: 11px;
+.mini-port {
+  font-size: 11.5px;
   color: var(--reg-ink-mute);
 }
-
-.mini-node {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.mini-sec {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--reg-ink-mute);
+  padding-left: 4px;
 }
-
 .mini-dot-only {
   display: flex;
   justify-content: center;
-  padding: 6px 0;
-  .dot-green {
-    width: 10px;
-    height: 10px;
-    border-radius: 999px;
-    background: #008a45;
-  }
+  padding: 4px 0;
+}
+.dot-green {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: #16a34a;
 }
 
 .app-stage {
@@ -959,163 +897,152 @@ onBeforeUnmount(() => {
 }
 
 .stage-topbar {
-  position: sticky;
-  top: 0;
-  z-index: 25;
-  height: 60px;
-  padding: 0 22px 0 14px;
-  background: rgba(255, 255, 255, 0.94);
-  backdrop-filter: blur(12px);
-  border-bottom: 1px solid var(--reg-line);
+  height: 58px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  gap: 12px;
+  padding: 0 22px;
+  background: var(--reg-surface);
+  border-bottom: 1px solid var(--reg-line);
+  position: sticky;
+  top: 0;
+  z-index: 20;
 }
 
 .topbar-left {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.collapse-btn {
-  padding: 6px;
-  color: var(--reg-ink-body);
-}
-
-.page-heading {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  min-width: 0;
+  gap: 8px;
   h1 {
     margin: 0;
-    font-size: 16.5px;
+    font-size: 17px;
     font-weight: 700;
     color: var(--reg-ink);
-    white-space: nowrap;
-  }
-  .page-sub {
-    font-size: 12px;
-    color: var(--reg-ink-mute);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 }
 
 .topbar-right {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
-
-.cmd-trigger {
-  height: 32px;
-  padding: 0 8px 0 10px;
-  border-radius: 9px;
-  border: 1px solid var(--reg-line);
-  background: var(--reg-sunken);
-  color: var(--reg-ink-mute);
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-  font-size: 12.5px;
-  transition: all 140ms ease-out;
-  &:hover {
-    border-color: var(--reg-line-ctl);
-    background: #ffffff;
-    color: var(--reg-ink);
-  }
-  .cmd-key {
-    font-size: 10.5px;
-    padding: 2px 5px;
-    border-radius: 5px;
-    background: #ffffff;
-    border: 1px solid var(--reg-line);
-    color: var(--reg-ink-mute);
-  }
+  gap: 10px;
 }
 
 .ns-global-box {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 2px 4px 2px 10px;
+  padding: 0 4px 0 10px;
+  height: 32px;
   border-radius: 9px;
   background: var(--reg-sunken);
   border: 1px solid var(--reg-line);
-  .ns-lbl {
-    font-size: 11.5px;
-    font-weight: 700;
-    color: var(--reg-ink-mute);
-  }
-  :deep(.el-select__wrapper) {
-    box-shadow: none !important;
-    background: transparent !important;
-    min-height: 26px;
-    padding: 0 6px;
-  }
+}
+.ns-lbl {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--reg-ink-mute);
+}
+
+.cmd-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid var(--reg-line);
+  background: var(--reg-surface);
+  color: var(--reg-ink-mute);
+  font-size: 12.5px;
+  cursor: pointer;
+  &:hover { border-color: var(--reg-line-ctl); color: var(--reg-ink); }
+}
+.cmd-key {
+  font-size: 11px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--reg-sunken);
+  border: 1px solid var(--reg-line);
 }
 
 .icon-btn {
-  padding: 6px 8px;
+  width: 32px;
+  height: 32px;
+  padding: 0;
 }
 
 .user-chip {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  height: 34px;
-  padding: 3px 9px 3px 4px;
-  border-radius: 999px;
   border: 1px solid var(--reg-line);
+  border-radius: 999px;
   background: var(--reg-surface);
+  padding: 3px 10px 3px 4px;
   cursor: pointer;
-  transition: border-color 140ms ease-out, background-color 140ms ease-out;
-  &:hover {
-    border-color: var(--reg-line-ctl);
-    background: var(--reg-sunken);
-  }
-  .avatar {
-    width: 26px;
-    height: 26px;
-    border-radius: 999px;
-    background: var(--reg-brand-deep);
-    color: #ffffff;
-    font-size: 11.5px;
-    font-weight: 700;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-  }
-  .u-info {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    line-height: 1.12;
-    .u-name { font-size: 12.5px; font-weight: 600; color: var(--reg-ink); }
-    .u-role { font-size: 10px; color: var(--reg-ink-mute); }
-  }
+  &:hover { border-color: var(--reg-line-ctl); }
 }
+.avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  background: var(--reg-brand-deep);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.u-info {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  line-height: 1.15;
+}
+.u-name { font-size: 12.5px; font-weight: 600; color: var(--reg-ink); }
+.u-role { font-size: 10.5px; color: var(--reg-ink-mute); }
 
 .stage-body {
+  padding: 18px 22px 26px;
   flex: 1;
-  width: 100%;
-  padding: 18px 22px 32px;
 }
 
-@media (max-width: 1280px) {
-  .page-heading .page-sub { display: none; }
-  .cmd-trigger .cmd-placeholder { display: none; }
-  .pqc-badge { display: none; }
+.sso-boot-veil {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--reg-canvas);
 }
+.sso-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 32px 36px;
+  background: var(--reg-surface);
+  border: 1px solid var(--reg-line);
+  border-radius: 16px;
+}
+.sso-spinner {
+  width: 30px;
+  height: 30px;
+  border: 3px solid var(--reg-brand-wash);
+  border-top-color: var(--reg-brand-deep);
+  border-radius: 999px;
+  animation: spin 0.8s linear infinite;
+}
+.sso-title { font-weight: 700; color: var(--reg-ink); }
+.sso-sub { font-size: 12px; color: var(--reg-ink-mute); }
+.sso-err { display: flex; flex-direction: column; align-items: center; gap: 8px; color: #b91c1c; font-size: 13px; }
+@keyframes spin { to { transform: rotate(360deg); } }
 
-@media (max-width: 960px) {
-  .app-sidebar { width: 68px; }
+.tab-stage-enter-active,
+.tab-stage-leave-active {
+  transition: opacity 140ms ease, transform 140ms ease;
 }
+.tab-stage-enter-from { opacity: 0; transform: translateY(4px); }
+.tab-stage-leave-to { opacity: 0; }
 </style>

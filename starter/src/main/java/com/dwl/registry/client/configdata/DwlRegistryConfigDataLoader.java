@@ -7,20 +7,17 @@ import org.springframework.boot.context.config.ConfigData;
 import org.springframework.boot.context.config.ConfigDataLoader;
 import org.springframework.boot.context.config.ConfigDataLoaderContext;
 import org.springframework.boot.context.config.ConfigDataResourceNotFoundException;
-import org.springframework.boot.env.PropertiesPropertySourceLoader;
-import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.PropertySource;
-import org.springframework.core.io.ByteArrayResource;
 import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 
+/**
+ * Spring Boot 4 {@link ConfigDataLoader} 实现：在应用启动期拉取星枢远端配置（失败时自动回退本地磁盘快照），
+ * 支持 YAML、Properties、JSON、XML（防 XXE）、TOML、INI、HTML 与纯文本共 8 种格式。
+ */
 public class DwlRegistryConfigDataLoader implements ConfigDataLoader<DwlRegistryConfigDataResource> {
-
-    private final YamlPropertySourceLoader yamlLoader = new YamlPropertySourceLoader();
-    private final PropertiesPropertySourceLoader propsLoader = new PropertiesPropertySourceLoader();
 
     @Override
     public ConfigData load(ConfigDataLoaderContext context, DwlRegistryConfigDataResource res) throws IOException {
@@ -28,7 +25,14 @@ public class DwlRegistryConfigDataLoader implements ConfigDataLoader<DwlRegistry
         DwlRegistryHttpClient http = new DwlRegistryHttpClient(res.getServerHttpAddr(), res.getToken(), mapper);
         LocalDiskSnapshotCache disk = new LocalDiskSnapshotCache(res.getCacheDir(), mapper);
 
-        ConfigPayload payload = http.fetchConfig(res.getNamespaceId(), res.getGroupName(), res.getDataId());
+        ConfigPayload payload = http.fetchConfig(
+                res.getNamespaceId(),
+                res.getGroupName(),
+                res.getDataId(),
+                null,
+                res.getLane(),
+                res.getServiceName()
+        );
         if (payload != null) {
             disk.saveConfig(payload);
         } else {
@@ -41,15 +45,13 @@ public class DwlRegistryConfigDataLoader implements ConfigDataLoader<DwlRegistry
             throw new ConfigDataResourceNotFoundException(res);
         }
 
-        byte[] raw = (payload.getContent() == null ? "" : payload.getContent()).getBytes(StandardCharsets.UTF_8);
         String sourceName = "dwl-registry:" + res.getNamespaceId() + "/" + res.getGroupName() + "/" + res.getDataId();
-        ByteArrayResource byteRes = new ByteArrayResource(raw, sourceName);
-
-        String type = payload.getContentType() == null ? "" : payload.getContentType().toLowerCase();
-        boolean isProps = "properties".equals(type) || res.getDataId().toLowerCase().endsWith(".properties");
-        List<PropertySource<?>> sources = isProps
-                ? propsLoader.load(sourceName, byteRes)
-                : yamlLoader.load(sourceName, byteRes);
+        List<PropertySource<?>> sources = DwlConfigPropertySourceParser.parse(
+                sourceName,
+                res.getDataId(),
+                payload.getContentType(),
+                payload.getContent()
+        );
         return new ConfigData(sources);
     }
 }

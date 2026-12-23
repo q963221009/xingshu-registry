@@ -7,8 +7,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.BeansException;
 import org.springframework.beans.factory.config.BeanPostProcessor;
-import org.springframework.boot.env.PropertiesPropertySourceLoader;
-import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.cloud.context.environment.EnvironmentChangeEvent;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.SmartLifecycle;
@@ -16,11 +14,9 @@ import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.EnumerablePropertySource;
 import org.springframework.core.env.MutablePropertySources;
 import org.springframework.core.env.PropertySource;
-import org.springframework.core.io.ByteArrayResource;
 import org.springframework.util.ReflectionUtils;
 
 import java.lang.reflect.Method;
-import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -31,7 +27,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * 星枢 v2.0 Spring Boot 真·配置热刷新引擎：
+ * 星枢 v1.0.1 Spring Boot 真·配置热刷新引擎：
  * <ul>
  *   <li>自动识别启动期经 {@code spring.config.import: dwl-registry:...} 加载的全部配置源并注册 gRPC 实时监听；</li>
  *   <li>配置变更推送抵达时，热替换 {@link ConfigurableEnvironment} 中对应的 {@link PropertySource}，
@@ -49,8 +45,6 @@ public class DwlRegistryConfigRefresher implements SmartLifecycle, BeanPostProce
     private final DwlRegistryGrpcClient grpcClient;
     private final DwlRegistryClientProperties props;
 
-    private final YamlPropertySourceLoader yamlLoader = new YamlPropertySourceLoader();
-    private final PropertiesPropertySourceLoader propsLoader = new PropertiesPropertySourceLoader();
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final List<ListenerBinding> listenerBindings = new CopyOnWriteArrayList<>();
 
@@ -120,13 +114,12 @@ public class DwlRegistryConfigRefresher implements SmartLifecycle, BeanPostProce
             MutablePropertySources sources = environment.getPropertySources();
             Map<String, Object> before = snapshotMatchingProperties(sources, sourcePrefix);
 
-            byte[] raw = payload.getContent().getBytes(StandardCharsets.UTF_8);
-            ByteArrayResource res = new ByteArrayResource(raw, sourcePrefix);
-            String type = payload.getContentType() == null ? "" : payload.getContentType().toLowerCase();
-            boolean isProps = "properties".equals(type) || (payload.getDataId() != null && payload.getDataId().toLowerCase().endsWith(".properties"));
-            List<PropertySource<?>> loaded = isProps
-                    ? propsLoader.load(sourcePrefix, res)
-                    : yamlLoader.load(sourcePrefix, res);
+            List<PropertySource<?>> loaded = DwlConfigPropertySourceParser.parse(
+                    sourcePrefix,
+                    payload.getDataId(),
+                    payload.getContentType(),
+                    payload.getContent()
+            );
 
             // 找到原有位置并热替换（兼容 Spring Boot 为多文档 YAML 自动追加的 " (document #0)" 后缀）
             String anchorName = null;

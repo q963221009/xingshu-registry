@@ -4,13 +4,13 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <groupId>com.dwl</groupId>
+    <groupId>cn.duowanglian</groupId>
     <artifactId>xingshu-registry-parent</artifactId>
-    <version>2.0.0</version>
+    <version>2.1.0</version>
     <packaging>pom</packaging>
 
     <name>XingShu Registry (星枢)</name>
-    <description>Next-Generation Post-Quantum Cloud-Native &amp; AI Control Plane Hub (Services, Micro-Frontends, AI MCP/A2A, OpenFeature, Envoy xDS v3, PQC-SPIFFE CA)</description>
+    <description>Lightweight Quantum-Safe Unified Service Registry, 8-Format Dynamic Config Center, Micro-Frontend &amp; AI/MCP Asset Hub, OpenFeature Flags, Lane Routing &amp; Trace Topology Control Plane</description>
 
     <licenses>
         <license>

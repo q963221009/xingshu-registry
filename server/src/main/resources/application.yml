@@ -15,7 +15,7 @@ spring:
         size: 6
   datasource:
     driver-class-name: org.postgresql.Driver
-    url: ${DWL_REGISTRY_DB_URL:jdbc:postgresql://localhost:5432/xingshu_registry?currentSchema=dwl_registry}
+    url: ${DWL_REGISTRY_DB_URL:jdbc:postgresql://localhost:5432/dwl_system?currentSchema=dwl_registry}
     username: ${DWL_REGISTRY_DB_USERNAME:postgres}
     password: ${DWL_REGISTRY_DB_PASSWORD:}
     hikari:
@@ -26,7 +26,7 @@ spring:
   data:
     redis:
       host: ${DWL_REGISTRY_REDIS_HOST:localhost}
-      port: ${DWL_REGISTRY_REDIS_PORT:6379}
+      port: ${DWL_REGISTRY_REDIS_PORT:16379}
       password: ${DWL_REGISTRY_REDIS_PASSWORD:}
       database: ${DWL_REGISTRY_REDIS_DB:2}
       timeout: 3000ms

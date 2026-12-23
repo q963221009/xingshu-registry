@@ -175,6 +175,31 @@ public class DwlRegistryGrpcClient implements AutoCloseable {
         return connected.get();
     }
 
+    public DwlRegistryClientProperties getProperties() {
+        return props;
+    }
+
+    /**
+     * 获取当前已连接的 gRPC 服务端地址（如 {@code 10.0.0.1:9009}）。
+     */
+    public String getActiveGrpcTarget() {
+        return activeGrpcTarget;
+    }
+
+    /**
+     * 返回当前已订阅的服务名称集合（只读视图）。
+     */
+    public Set<String> getSubscribedServices() {
+        return Collections.unmodifiableSet(subscribedServices);
+    }
+
+    /**
+     * 返回当前已监听的配置键集合（格式 {@code group@@dataId}，只读视图）。
+     */
+    public Set<String> getWatchedConfigs() {
+        return Collections.unmodifiableSet(watchedConfigs);
+    }
+
     public List<ClientInstance> getInstances(String serviceName) {
         if (serviceName == null || serviceName.isBlank()) return Collections.emptyList();
         String svc = serviceName.trim();
@@ -221,7 +246,8 @@ public class DwlRegistryGrpcClient implements AutoCloseable {
         String cacheKey = grp + "@@" + did;
         ConfigPayload cached = configCache.get(cacheKey);
         if (cached != null) return cached;
-        ConfigPayload remote = httpClient.fetchConfig(props.getNamespaceId(), grp, did, resolveSelfIp(), props.getLane());
+        ConfigPayload remote = httpClient.fetchConfig(
+                props.getNamespaceId(), grp, did, resolveSelfIp(), props.getLane(), props.getServiceName());
         if (remote != null) {
             configCache.put(cacheKey, remote);
             diskCache.saveConfig(remote);
@@ -232,6 +258,13 @@ public class DwlRegistryGrpcClient implements AutoCloseable {
             configCache.put(cacheKey, disk);
         }
         return disk;
+    }
+
+    /**
+     * 使用默认分组 {@code dwl.registry.group-name} 向星枢数据面发布配置。
+     */
+    public boolean publishConfig(String dataId, String content, String contentType) {
+        return publishConfig(props.getGroupName(), dataId, content, contentType);
     }
 
     public boolean publishConfig(String groupName, String dataId, String content, String contentType) {
@@ -271,20 +304,28 @@ public class DwlRegistryGrpcClient implements AutoCloseable {
         return httpClient.evaluateFeatureFlag(props.getNamespaceId(), flagKey, targetingKey, context);
     }
 
+    public Map<String, Object> evaluateAllFeatureFlags(String targetingKey, Map<String, Object> context) {
+        return httpClient.evaluateAllFeatureFlags(props.getNamespaceId(), targetingKey, context);
+    }
+
+    public Map<String, Object> registerAiAsset(Map<String, Object> asset, boolean probeNow) {
+        return httpClient.registerAiAsset(asset, probeNow);
+    }
+
+    public boolean ingestTraceEdges(List<Map<String, Object>> edges) {
+        return httpClient.ingestTraceEdges(props.getNamespaceId(), edges);
+    }
+
+    public List<Map<String, Object>> fetchClusterNodes() {
+        return httpClient.fetchClusterNodes();
+    }
+
     public List<Map<String, Object>> discoverAiAssets(String assetType, String capability, String tenantTag) {
         return httpClient.discoverAiAssets(props.getNamespaceId(), assetType, capability, tenantTag);
     }
 
     public List<Map<String, Object>> fetchTrafficPolicies(String serviceName) {
         return httpClient.fetchTrafficPolicies(props.getNamespaceId(), serviceName);
-    }
-
-    public Map<String, Object> issueWorkloadSvid(String workloadKind, String workloadName, long ttlSec) {
-        return httpClient.issueWorkloadSvid(props.getNamespaceId(), workloadKind, workloadName, ttlSec);
-    }
-
-    public Map<String, Object> verifyWorkloadSvid(String svidToken) {
-        return httpClient.verifyWorkloadSvid(svidToken);
     }
 
     private void openStream() {
@@ -379,7 +420,8 @@ public class DwlRegistryGrpcClient implements AutoCloseable {
     private void refreshConfigAndNotify(String groupName, String dataId) {
         String grp = (groupName == null || groupName.isBlank()) ? props.getGroupName() : groupName.trim();
         String cacheKey = grp + "@@" + dataId;
-        ConfigPayload latest = httpClient.fetchConfig(props.getNamespaceId(), grp, dataId, resolveSelfIp(), props.getLane());
+        ConfigPayload latest = httpClient.fetchConfig(
+                props.getNamespaceId(), grp, dataId, resolveSelfIp(), props.getLane(), props.getServiceName());
         if (latest == null) return;
         configCache.put(cacheKey, latest);
         diskCache.saveConfig(latest);
@@ -473,6 +515,9 @@ public class DwlRegistryGrpcClient implements AutoCloseable {
         Map<String, String> meta = new LinkedHashMap<>(props.getMetadata());
         if (props.getLane() != null && !props.getLane().isBlank()) {
             meta.putIfAbsent("lane", props.getLane().trim());
+        }
+        if (props.getDependsOn() != null && !props.getDependsOn().isBlank()) {
+            meta.putIfAbsent("dependsOn", props.getDependsOn().trim());
         }
         return ClientInstance.builder()
                 .namespaceId(props.getNamespaceId())

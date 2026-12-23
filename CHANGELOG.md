@@ -2,6 +2,27 @@
 
 All notable changes to **XingShu Registry (星枢)** will be documented in this file.
 
+## [2.1.0] - 2026-12-24
+
+### Added
+- **Maven Central Official Release (`starter/` SDK `1.1.0`)**:
+  - Published standalone zero-internal-dependency starter to **Maven Central**: `cn.duowanglian:xingshu-registry-spring-boot-starter:1.1.0` (with `-sources.jar`, `-javadoc.jar`, `spring-configuration-metadata.json`, and PGP signatures).
+  - Added standalone `starter/pom-central.xml` and Apache 2.0 `starter/LICENSE`.
+- **8-Format Config Support End-to-End (`server/`, `starter/`, `console/`)**:
+  - Added unified `DwlConfigPropertySourceParser` supporting `yaml`, `properties`, `json`, `xml` (XXE-disabled DOM), `toml`, `ini`, `html`, and `text` across both startup `ConfigDataLoader` and live gRPC hot-refresh.
+  - Integrated **CodeMirror 6** syntax-highlighted editor (`ConfigCodeEditor.vue`) with pre-publish lint validation and clickable `L<n>` jump-to-line diagnostics.
+- **Streamlined 6-Menu Console Redesign (`console/`)**:
+  - Redesigned `OverviewTab.vue` with SVG health ring gauge, control-plane telemetry chips, 4 Bento KPI cards with live mini-charts, cluster node heap/gRPC stream meters, recent audit timeline, namespace distribution bars, and engine specs.
+  - Added interactive **`SdkGuideDrawer.vue`** in the top bar with live parameter substitution and one-click copy snippets.
+  - Enhanced `ServicesTab.vue` with inline health progress bars and unified `ServiceContextDrawer.vue` (instances, linked configs, lane routing, trace edges & flags).
+- **Complete Integration Manual**:
+  - Added 11-chapter `docs/10-integration-manual.md` covering Maven Central quickstart, full 24-property reference, Gateway 5 note, 8 formats, OpenFeature, lane propagation, Python/curl/gRPC multi-language examples, Nacos migration table, and production troubleshooting.
+
+### Changed
+- Streamlined control plane back to **6 core production planes** (removed unused experimental Envoy xDS, PQC-SPIFFE CA, Self-MCP, Chaos Drill, and Vault modules) and updated `sql/004_v2_hub_planes.sql` + added idempotent `sql/013_slim_cleanup.sql`.
+- Sanitized open-source console (`VITE_TRUSTED_PARENT_ORIGINS` and `VITE_SSO_PORTAL_URL` env config).
+- Updated Maven parent coordinates to `cn.duowanglian:xingshu-registry-parent:2.1.0`.
+
 ## [2.0.0] - 2026-12-22
 
 ### Added
@@ -17,24 +38,13 @@ All notable changes to **XingShu Registry (星枢)** will be documented in this 
   - True Spring Boot 4 / Spring Cloud 2025 hot reload via `DwlRegistryConfigRefresher` (in-place `PropertySource` replacement + `EnvironmentChangeEvent` driving `@RefreshScope`) and declarative `@RegistryConfigListener`.
   - Lane-aware gray config fetching (`dwl.registry.lane`), live applied-MD5 reporting over gRPC, plus SDK helpers for OpenFeature evaluation, AI asset discovery, traffic policies, and PQC-SVID issuance/verification.
 - **Vue 3 Console v2.0 (`console/`) & Cloud-Native Packaging (`deploy/` & `.github/`)**:
-  - Added `AiMeshTab.vue` (with built-in MCP JSON-RPC sandbox), `GovernanceHubTab.vue` (OpenFeature + Traffic + Envoy xDS v3 + PQC-SPIFFE CA), `TopologyRadarTab.vue` (interactive SVG 4-plane topology + blast-radius simulator + time-machine), and `ConfigsTab.vue` gray release & watcher MD5 consistency modals.
+  - Added `AiMeshTab.vue`, `GovernanceHubTab.vue`, `TopologyRadarTab.vue`, and `ConfigsTab.vue` gray release & watcher MD5 consistency modals.
   - Added production Helm Chart (`deploy/helm/xingshu-registry/`), Grafana observability dashboard (`deploy/observability/grafana-dashboard.json`), multi-arch GHCR Release workflow (`.github/workflows/release.yml`), Issue/PR templates, and `docs/09-nextgen-hub-v2.md`.
 
 ## [1.0.0] - 2026-12-22
 
 ### Added
-- **High-Concurrency Memory Engine & gRPC Bidi Stream (`server/`)**:
-  - Lock-free service snapshot reads, pre-serialized zero-copy broadcasts, `180ms` push coalescing (`PushCoalescer`), and `30%` fail-open empty-push protection.
-  - Native HTTP/2 gRPC server (`:9009`, `grpc-netty-shaded`) with `x-registry-token` authentication and instant disconnect deregistration.
-- **Dynamic Multi-Node HA & Anti-Split-Brain**:
-  - Adaptive `AUTO / STANDALONE / CLUSTER` modes with dedicated `5s / 45s TTL` heartbeat daemon thread, Redis Stream owner-verified event sync, double-strike orphan eviction, and `20s` anti-entropy reconciliation.
-- **Post-Quantum Security & Config Center**:
-  - NIST FIPS 203 `ML-KEM-768` + NIST FIPS 204 `ML-DSA-65` + `HKDF-SHA3-256` + `AES-256-GCM` control-plane tunnel with `STRICT_PQC_ONLY` (`HTTP 426` on plaintext) and 12B nonce anti-replay.
-  - Encrypted-at-rest config storage (`enc:pqc1:`), version history, LCS line diff, one-click rollback, cross-namespace clone, and automatic sensitive field masking.
-  - Independent PBKDF2 RBAC (`SUPER_ADMIN / OPERATOR / VIEWER`), brute-force lockout, forced initial password reset, WAF shield, audit log, and App Integration Federated SSO.
-- **Unified Frontend & Micro-Frontend Registry**:
-  - Registration, virtual-thread active health probing (with SSRF guard), tenant canary manifests, and upstream microservice health linking for qiankun/Web/H5/MiniApp frontends.
-- **Spring Boot 4 / Spring Cloud 2025 Client SDK (`starter/`)**:
-  - `DiscoveryClient`, `ReactiveDiscoveryClient`, `ConfigDataLoader`, auto cluster-node discovery, and local atomic disk snapshot failover.
-- **Standalone Vue 3 Console (`console/`) & Production Deployment Templates (`deploy/`)**:
-  - Full-featured Vue 3.5 + Vite 8 + `@noble/post-quantum` management console, Docker Compose (all-in-one / standalone / cluster), and Kubernetes 3-node HA manifests.
+- **High-Concurrency Memory Engine & gRPC Bidi Stream (`server/`)**: Lock-free service snapshot reads, `180ms` push coalescing, `30%` fail-open empty-push protection, and native HTTP/2 gRPC server (`:9009`).
+- **Dynamic Multi-Node HA & Anti-Split-Brain**: Adaptive `AUTO / STANDALONE / CLUSTER` modes with Redis Stream owner-verified sync and `20s` anti-entropy reconciliation.
+- **Post-Quantum Security & Config Center**: NIST FIPS 203 `ML-KEM-768` + FIPS 204 `ML-DSA-65` + `AES-256-GCM` tunnel, `enc:pqc1:` config encryption, RBAC, WAF shield, and federated SSO.
+- **Unified Frontend Registry, Starter SDK, Vue 3 Console & Deployment Templates**.

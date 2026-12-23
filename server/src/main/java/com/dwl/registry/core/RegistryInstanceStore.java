@@ -46,6 +46,15 @@ public class RegistryInstanceStore {
     private volatile OrphanRemoveHook clusterOrphanRemoveHook;
     private volatile java.util.function.Predicate<String> ownerAliveChecker;
 
+    /** 实例注册/变更监听器（如零配置 AI/MCP 资产自动发现） */
+    private final List<java.util.function.Consumer<RegistryInstance>> registerListeners = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    public void addRegisterListener(java.util.function.Consumer<RegistryInstance> listener) {
+        if (listener != null) {
+            registerListeners.add(listener);
+        }
+    }
+
     /** 跨节点属主失联连续计数：要求连续 2 个巡检周期（≥10s）均判定失联才执行孤儿清理，杜绝瞬时抖动误摘引发脑裂 */
     private static final int OWNER_DEAD_STRIKE_THRESHOLD = 2;
     private final ConcurrentHashMap<String, Integer> ownerDeadStrikes = new ConcurrentHashMap<>();
@@ -146,6 +155,11 @@ public class RegistryInstanceStore {
             pushCoalescer.scheduleServicePush(serviceKey);
             if (!fromClusterSync && clusterUpsertHook != null) {
                 clusterUpsertHook.accept(serviceKey, saved);
+            }
+            for (var listener : registerListeners) {
+                try {
+                    listener.accept(saved);
+                } catch (Exception ignored) {}
             }
         }
         return saved;

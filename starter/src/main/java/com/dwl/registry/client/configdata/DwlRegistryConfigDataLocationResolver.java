@@ -36,6 +36,11 @@ public class DwlRegistryConfigDataLocationResolver implements ConfigDataLocation
         String token = envFallback(props.getToken(), "DWL_REGISTRY_TOKEN", "");
         String ns = envFallback(props.getNamespaceId(), "DWL_REGISTRY_NAMESPACE", "public");
         String grp = envFallback(props.getGroupName(), "DWL_REGISTRY_GROUP", "DEFAULT_GROUP");
+        String lane = envFallback(props.getLane(), "DWL_REGISTRY_LANE", "");
+        String serviceName = props.getServiceName();
+        if (serviceName == null || serviceName.isBlank()) {
+            serviceName = binder.bind("spring.application.name", String.class).orElse("");
+        }
 
         String dataId = raw;
         int q = raw.indexOf('?');
@@ -56,7 +61,9 @@ public class DwlRegistryConfigDataLocationResolver implements ConfigDataLocation
                 grp,
                 dataId,
                 props.getCacheDir(),
-                location.isOptional()
+                location.isOptional(),
+                lane,
+                serviceName
         ));
     }
 

@@ -29,14 +29,14 @@ public class RegistryProperties {
 
     /** 应用集成（App Integration / Federated SSO）与双向网关授权配置 */
     private boolean integrationEnabled = true;
-    private String integrationPlatformAppKey = "platform_ops";
+    private String integrationPlatformAppKey = "dwl_ops_platform";
     private String integrationPlatformAppSecret = "";
-    private String integrationAllowedOrigins = "";
+    private String integrationAllowedOrigins = "https://admin.example.com";
     private long integrationTicketTtlSec = 60L;
     private long integrationTokenTtlSec = 14_400L;
-    private String integrationGatewayBaseUrl = "";
+    private String integrationGatewayBaseUrl = "https://api.example.com";
     private String integrationGatewayRoutePrefix = "/admin-api/registry-ops";
-    private String integrationGatewayAppId = "xingshu-registry-ops";
+    private String integrationGatewayAppId = "dwl-registry-ops";
     private String integrationGatewayAppKey = "";
 
     public String resolvePlatformIntegrationSecret() {

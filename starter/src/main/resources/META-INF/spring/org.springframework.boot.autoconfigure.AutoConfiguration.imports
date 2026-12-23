@@ -1,1 +1,3 @@
 com.dwl.registry.client.config.DwlRegistryAutoConfiguration
+com.dwl.registry.client.config.DwlRegistryWebAutoConfiguration
+com.dwl.registry.client.config.DwlRegistryFeignAutoConfiguration

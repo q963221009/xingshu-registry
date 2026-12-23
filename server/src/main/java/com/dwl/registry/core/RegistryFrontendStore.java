@@ -317,17 +317,29 @@ public class RegistryFrontendStore {
     }
 
     /**
-     * 一键导入示例前端名册（覆盖微前端子应用、独立 Web 门户、移动端 H5 与控制台），便于快速体验前端注册与探活。
+     * 一键导入 DWL 全景前端名册（13 微前端子应用 + 5 独立 Web/H5 端），便于即刻纳管并主动探活。
      */
     public int seedDwlPanoramicCatalog(String namespaceId, String operator) {
         String ns = normNs(namespaceId);
         List<FrontendApp> seeds = List.of(
-                seed(ns, "app-main", "主基座微前端外壳", "QIANKUN_MICRO_APP", "https://admin.example.com/", "/", "http://app-main:80/", "api-gateway,auth-service,system-service"),
-                seed(ns, "app-system", "系统管理微应用", "QIANKUN_MICRO_APP", "/app-system/", "/system", "http://app-system:80/", "system-service"),
-                seed(ns, "app-ai", "AI 能力中心微应用", "QIANKUN_MICRO_APP", "/app-ai/", "/ai", "http://app-ai:80/", "ai-service"),
-                seed(ns, "app-order", "订单与交易微应用", "QIANKUN_MICRO_APP", "/app-order/", "/order", "http://app-order:80/", "order-service,payment-service"),
-                seed(ns, "xingshu-console", "星枢注册配置中心控制台", "STANDALONE_WEB", "https://registry.example.com/", "/", "http://xingshu-console:80/", "dwl-registry"),
-                seed(ns, "mobile-h5", "移动端业务 H5", "H5_APP", "https://m.example.com/", "/", "http://mobile-h5:80/", "api-gateway,order-service")
+                seed(ns, "dwl_app-main", "主基座与租户工作台", "QIANKUN_MICRO_APP", "https://admin.example.com/", "/", "http://nginx-main-web-pc:80/", "dwl-gateway,dwl-auth,dwl-system"),
+                seed(ns, "dwl_app-system", "系统管理中心", "QIANKUN_MICRO_APP", "/dwl_app-system/", "/app-system", "http://dwl-system-web-pc:80/", "dwl-system"),
+                seed(ns, "dwl_app-ops", "平台租户运营中心", "QIANKUN_MICRO_APP", "/dwl_app-ops/", "/app-ops", "http://dwl-ops-web-pc:80/", "dwl-system,dwl-gateway"),
+                seed(ns, "dwl_app-flow", "流程审批中心", "QIANKUN_MICRO_APP", "/dwl_app-flow/", "/app-flow", "http://dwl-flow-web-pc:80/", "dwl-flow"),
+                seed(ns, "dwl_app-comm", "通信与门户运营", "QIANKUN_MICRO_APP", "/dwl_app-comm/", "/app-comm", "http://dwl-comm-web-pc:80/", "dwl-comm"),
+                seed(ns, "dwl_app-ai", "AI 能力与知识库中心", "QIANKUN_MICRO_APP", "/dwl_app-ai/", "/app-ai", "http://dwl-ai-web-pc:80/", "dwl-ai"),
+                seed(ns, "dwl_app-finance", "智能财务中心", "QIANKUN_MICRO_APP", "/dwl_app-finance/", "/app-finance", "http://dwl-finance-web-pc:80/", "dwl-finance,dwl-payment"),
+                seed(ns, "dwl_app-iot", "物联网测控中心", "QIANKUN_MICRO_APP", "/dwl_app-iot/", "/app-iot", "http://dwl-iot-web-pc:80/", "dwl-iot"),
+                seed(ns, "dwl_app-irrigation", "灌区信息化中心", "QIANKUN_MICRO_APP", "/dwl_app-irrigation/", "/app-irrigation", "http://dwl-irrigation-web-pc:80/", "dwl-irrigation"),
+                seed(ns, "dwl_app-wms", "智能供销采一体化", "QIANKUN_MICRO_APP", "/dwl_app-wms/", "/app-wms", "http://dwl-wms-web-pc:80/", "dwl-wms"),
+                seed(ns, "dwl_app-jx3", "剑网3运营后台", "QIANKUN_MICRO_APP", "/dwl_app-jx3/", "/app-jx3", "http://dwl-jx3-web-pc:80/", "dwl-jx3"),
+                seed(ns, "dwl_app-mall", "预定自提商城后台", "QIANKUN_MICRO_APP", "/dwl_app-mall/", "/app-mall", "http://dwl-mall-web-pc:80/", "dwl-mall,dwl-payment"),
+                seed(ns, "dwl_app-screen", "数字孪生值班大屏", "QIANKUN_MICRO_APP", "/dwl_app-screen/", "/app-screen", "http://dwl-screen-web-pc:80/", "dwl-iot,dwl-irrigation"),
+                seed(ns, "dwl-website", "多网联官网门户 (Nuxt 4)", "STANDALONE_WEB", "https://www.duowanglian.cn/", "/", "http://dwl-website:80/", "dwl-comm"),
+                seed(ns, "dwl-registry-console", "注册与配置中心控制台", "STANDALONE_WEB", "https://registry.example.com/", "/", "http://dwl-registry-console:80/", "dwl-registry"),
+                seed(ns, "dwl-jx3-site", "剑网3侠士独立站 H5", "H5_APP", "https://jx3phb.duowanglian.cn/", "/", "http://dwl-jx3-site:80/", "dwl-jx3"),
+                seed(ns, "dwl-mall-customer-h5", "商城客户端预定 H5", "H5_APP", "https://mall.duowanglian.cn/", "/", "http://dwl-mall-customer-h5:80/", "dwl-mall"),
+                seed(ns, "dwl-mall-merchant-h5", "商城商户端核销 H5", "H5_APP", "https://merchant.duowanglian.cn/", "/", "http://dwl-mall-merchant-h5:80/", "dwl-mall")
         );
         int cnt = 0;
         for (FrontendApp app : seeds) {

@@ -269,7 +269,7 @@
                     <el-dropdown-item command="rotate">轮换集成密钥</el-dropdown-item>
                     <el-dropdown-item command="copyKey">复制 AppKey</el-dropdown-item>
                     <el-dropdown-item
-                      v-if="row.appKey !== 'platform_ops'"
+                      v-if="row.appKey !== 'dwl_ops_platform'"
                       command="delete"
                       divided
                       style="color: #be2132"
@@ -495,7 +495,7 @@
         </el-form-item>
 
         <el-divider content-position="left">双向网关授权配置（仅平台集成页生效，独立访问不受影响）</el-divider>
-        <el-form-item label="开启双向授权（集成页全流量经 API 网关转发）">
+        <el-form-item label="开启双向授权（集成页全流量经业务网关 dwl-gateway）">
           <el-switch v-model="intForm.bidirectionalEnabled" active-text="开启双向校验" inactive-text="关闭" />
         </el-form-item>
         <template v-if="intForm.bidirectionalEnabled">
@@ -507,7 +507,7 @@
               <el-input v-model="intForm.gatewayRoutePrefix" placeholder="/admin-api/registry-ops" />
             </el-form-item>
             <el-form-item label="平台网关应用 ID (AppId)">
-              <el-input v-model="intForm.gatewayAppId" placeholder="对应网关应用管理的 xingshu-registry-ops" />
+              <el-input v-model="intForm.gatewayAppId" placeholder="对应网关应用管理的 dwl-registry-ops" />
             </el-form-item>
             <el-form-item label="平台网关应用密钥 (AppKey)">
               <el-input
@@ -639,10 +639,10 @@ const intForm = reactive({
   appName: '',
   rolesList: ['OPERATOR', 'VIEWER'] as string[],
   allowedNamespaces: '*',
-  allowedOrigins: '',
+  allowedOrigins: 'https://admin.example.com',
   remark: '',
-  bidirectionalEnabled: false,
-  gatewayBaseUrl: '',
+  bidirectionalEnabled: true,
+  gatewayBaseUrl: 'https://api.example.com',
   gatewayRoutePrefix: '/admin-api/registry-ops',
   gatewayAppId: 'dwl-registry-ops',
   gatewayAppKey: '',
@@ -918,9 +918,9 @@ async function loadIntegrations() {
 function openCreateIntegration() {
   Object.assign(intForm, {
     id: 0, appKey: '', appName: '', rolesList: ['OPERATOR', 'VIEWER'],
-    allowedNamespaces: '*', allowedOrigins: '', remark: '',
-    bidirectionalEnabled: false, gatewayBaseUrl: '',
-    gatewayRoutePrefix: '/admin-api/registry-ops', gatewayAppId: 'xingshu-registry-ops',
+    allowedNamespaces: '*', allowedOrigins: 'https://admin.example.com', remark: '',
+    bidirectionalEnabled: true, gatewayBaseUrl: 'https://api.example.com',
+    gatewayRoutePrefix: '/admin-api/registry-ops', gatewayAppId: 'dwl-registry-ops',
     gatewayAppKey: '', gatewayKeyConfigured: false,
   })
   intDialogVisible.value = true
@@ -935,10 +935,10 @@ function openEditIntegration(row: IntegratedAppItem) {
     allowedNamespaces: row.allowedNamespaces || '*',
     allowedOrigins: row.allowedOrigins || '',
     remark: row.remark || '',
-    bidirectionalEnabled: Boolean(row.bidirectionalEnabled),
-    gatewayBaseUrl: row.gatewayBaseUrl || '',
+    bidirectionalEnabled: row.bidirectionalEnabled !== false,
+    gatewayBaseUrl: row.gatewayBaseUrl || 'https://api.example.com',
     gatewayRoutePrefix: row.gatewayRoutePrefix || '/admin-api/registry-ops',
-    gatewayAppId: row.gatewayAppId || 'xingshu-registry-ops',
+    gatewayAppId: row.gatewayAppId || 'dwl-registry-ops',
     gatewayAppKey: '',
     gatewayKeyConfigured: Boolean(row.gatewayKeyConfigured),
   })

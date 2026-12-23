@@ -1,12 +1,21 @@
 package com.dwl.registry.controller;
 
 import com.dwl.registry.config.RegistryAuthWebFilter;
+import com.dwl.registry.core.RegistryConfigStore;
+import com.dwl.registry.core.RegistryFeatureFlagStore;
 import com.dwl.registry.core.RegistryInstanceStore;
+import com.dwl.registry.core.RegistryTopologyAndBlastRadiusService;
+import com.dwl.registry.core.RegistryTrafficPolicyStore;
+import com.dwl.registry.core.RegistryWsSessionHub;
+import com.dwl.registry.model.ConfigEntry;
+import com.dwl.registry.model.HubModels.FeatureFlag;
+import com.dwl.registry.model.HubModels.TrafficPolicy;
 import com.dwl.registry.model.RegistryInstance;
 import com.dwl.registry.model.RegistryResult;
 import com.dwl.registry.model.SecurityModels.AuthPrincipal;
 import com.dwl.registry.model.ServiceSnapshot;
 import com.dwl.registry.security.RegistryAuditStore;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -17,7 +26,10 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ServerWebExchange;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 @RestController
@@ -26,6 +38,17 @@ public class RegistryOpsServiceController {
 
     private final RegistryInstanceStore instances;
     private final RegistryAuditStore auditStore;
+
+    @Autowired(required = false)
+    private RegistryConfigStore configStore;
+    @Autowired(required = false)
+    private RegistryTrafficPolicyStore trafficStore;
+    @Autowired(required = false)
+    private RegistryFeatureFlagStore flagStore;
+    @Autowired(required = false)
+    private RegistryTopologyAndBlastRadiusService topologyService;
+    @Autowired(required = false)
+    private RegistryWsSessionHub sessionHub;
 
     public RegistryOpsServiceController(RegistryInstanceStore instances, RegistryAuditStore auditStore) {
         this.instances = instances;
@@ -45,6 +68,79 @@ public class RegistryOpsServiceController {
             @RequestParam(defaultValue = "DEFAULT_GROUP") String groupName,
             @RequestParam String serviceName) {
         return RegistryResult.ok(instances.getSnapshot(namespaceId, groupName, serviceName, false));
+    }
+
+    /**
+     * 对象中心统一上下文聚合接口：一次请求返回目标服务的实例、关联配置、泳道/流量策略、绑定特性开关与上下游依赖。
+     */
+    @GetMapping("/context")
+    public RegistryResult<Map<String, Object>> serviceContext(
+            @RequestParam(defaultValue = "prod") String namespaceId,
+            @RequestParam(defaultValue = "DEFAULT_GROUP") String groupName,
+            @RequestParam String serviceName,
+            ServerWebExchange ex) {
+        String ns = (namespaceId == null || namespaceId.isBlank()) ? "prod" : namespaceId.trim();
+        String grp = (groupName == null || groupName.isBlank()) ? "DEFAULT_GROUP" : groupName.trim();
+        String svc = serviceName == null ? "" : serviceName.trim();
+        if (svc.isEmpty()) {
+            return RegistryResult.fail(400, "serviceName 不能为空");
+        }
+        AuthPrincipal p = ex == null ? null : ex.getAttribute(RegistryAuthWebFilter.ATTR_PRINCIPAL);
+        boolean maskSensitive = p != null && !p.canWrite();
+
+        ServiceSnapshot snapshot = instances.getSnapshot(ns, grp, svc, false);
+
+        List<ConfigEntry.Item> relatedConfigs = new ArrayList<>();
+        if (configStore != null) {
+            String svcLower = svc.toLowerCase(Locale.ROOT);
+            for (ConfigEntry.Item item : configStore.listConfigs(ns, null, null, maskSensitive)) {
+                String didLower = item.getDataId() == null ? "" : item.getDataId().toLowerCase(Locale.ROOT);
+                if (didLower.startsWith(svcLower)
+                        || didLower.startsWith("application-common")
+                        || didLower.startsWith("dwl-common")) {
+                    if (sessionHub != null) {
+                        item.setWatcherCount(sessionHub.configWatcherCount(
+                                item.getNamespaceId(), item.getGroupName(), item.getDataId()));
+                    }
+                    var gray = configStore.getGrayConfig(item.getNamespaceId(), item.getGroupName(), item.getDataId());
+                    if (gray != null && gray.isEnabled()) {
+                        item.setHasGray(true);
+                        item.setGrayName(gray.getGrayName());
+                    }
+                    relatedConfigs.add(item);
+                }
+            }
+        }
+
+        List<TrafficPolicy> policies = trafficStore == null
+                ? List.of()
+                : trafficStore.listPolicies(ns, svc, null);
+
+        List<FeatureFlag> flags = new ArrayList<>();
+        if (flagStore != null) {
+            for (FeatureFlag f : flagStore.listFlags(ns, null)) {
+                if (f.getLinkedService() != null && svc.equalsIgnoreCase(f.getLinkedService().trim())) {
+                    flags.add(f);
+                }
+            }
+        }
+
+        Map<String, Object> neighbors = topologyService == null
+                ? Map.of("upstreamNodes", List.of(), "downstreamNodes", List.of(), "traceEdges", List.of())
+                : topologyService.serviceNeighbors(ns, svc);
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("serviceName", svc);
+        out.put("namespaceId", ns);
+        out.put("groupName", grp);
+        out.put("snapshot", snapshot);
+        out.put("relatedConfigs", relatedConfigs);
+        out.put("trafficPolicies", policies);
+        out.put("featureFlags", flags);
+        out.put("upstreamNodes", neighbors.getOrDefault("upstreamNodes", List.of()));
+        out.put("downstreamNodes", neighbors.getOrDefault("downstreamNodes", List.of()));
+        out.put("traceEdges", neighbors.getOrDefault("traceEdges", List.of()));
+        return RegistryResult.ok(out);
     }
 
     @PutMapping("/instances/govern")

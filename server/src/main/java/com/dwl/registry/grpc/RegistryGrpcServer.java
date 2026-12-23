@@ -65,8 +65,9 @@ public class RegistryGrpcServer implements SmartLifecycle {
                     .addMethod(RegistryGrpcProtocol.CONNECT_METHOD, ServerCalls.asyncBidiStreamingCall(this::handleConnect))
                     .build();
 
+            TokenAuthInterceptor authInterceptor = new TokenAuthInterceptor();
             NettyServerBuilder builder = NettyServerBuilder.forPort(properties.getGrpcPort())
-                    .addService(ServerInterceptors.intercept(def, new TokenAuthInterceptor()))
+                    .addService(ServerInterceptors.intercept(def, authInterceptor))
                     .keepAliveTime(30, TimeUnit.SECONDS)
                     .keepAliveTimeout(10, TimeUnit.SECONDS)
                     .permitKeepAliveTime(10, TimeUnit.SECONDS)

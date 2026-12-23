@@ -22,7 +22,7 @@ import java.util.Queue;
 import java.util.Set;
 
 /**
- * 星枢 v2.0 四维全域资产拓扑图谱 & 变更爆炸半径推演引擎：
+ * 星枢 v1.0.1 四维全域资产拓扑图谱 & 变更爆炸半径推演引擎：
  * <ul>
  *   <li>聚合 <b>前端微应用 ⇄ 微服务 ⇄ AI/MCP 资产 ⇄ 配置 / OpenFeature 开关 / 流量策略</b> 全网节点与依赖边；</li>
  *   <li>基于反向依赖图 BFS 穿透计算任意节点变更/下线前的<b>直接影响与级联影响爆炸半径</b>与风险评级。</li>
@@ -38,6 +38,9 @@ public class RegistryTopologyAndBlastRadiusService {
     private final RegistryFeatureFlagStore flagStore;
     private final RegistryTrafficPolicyStore trafficStore;
     private final RegistryWsSessionHub sessionHub;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private RegistryTraceTopologyService traceTopologyService;
 
     public RegistryTopologyAndBlastRadiusService(RegistryInstanceStore instanceStore,
                                                  RegistryConfigStore configStore,
@@ -72,6 +75,23 @@ public class RegistryTopologyAndBlastRadiusService {
                     .id(nid).label(svc).plane("SERVICE").subType("MICROSERVICE").namespaceId(ns).health(health)
                     .meta(Map.of("healthy", healthy, "total", total, "protectTriggered", snap != null && snap.isProtectTriggered()))
                     .build());
+            // 支持微服务通过实例 metadata.dependsOn="dwl-system,dwl-auth" 自动声明服务间调用依赖
+            if (snap != null && snap.getInstances() != null) {
+                Set<String> deps = new HashSet<>();
+                for (var inst : snap.getInstances()) {
+                    if (inst.getMetadata() == null) continue;
+                    String rawDeps = inst.getMetadata().get("dependsOn");
+                    if (rawDeps != null && !rawDeps.isBlank()) {
+                        for (String d : rawDeps.split("[,;\\s]+")) {
+                            if (!d.isBlank() && !d.equals(svc)) deps.add(d.trim());
+                        }
+                    }
+                }
+                for (String dep : deps) {
+                    ensurePlaceholderService(nodeMap, ns, dep);
+                    edges.add(TopologyEdge.builder().source(nid).target("svc:" + dep).relation("CALLS").build());
+                }
+            }
         }
 
         // 2. 前端微应用平面
@@ -158,6 +178,39 @@ public class RegistryTopologyAndBlastRadiusService {
             edges.add(TopologyEdge.builder().source(nid).target("svc:" + tp.getServiceName()).relation("GOVERNS").build());
         }
 
+        // 7. v1.1.0 OpenTelemetry / W3C Trace 真实调用链拓扑边融合
+        int observedTraceEdgeCount = 0;
+        if (traceTopologyService != null) {
+            for (Map<String, Object> te : traceTopologyService.listEdges(ns, 1440, 1)) {
+                String srcSvc = String.valueOf(te.getOrDefault("sourceService", "")).trim();
+                String dstSvc = String.valueOf(te.getOrDefault("targetService", "")).trim();
+                if (srcSvc.isEmpty() || dstSvc.isEmpty()) continue;
+                String dstPlane = String.valueOf(te.getOrDefault("targetPlane", "SERVICE"));
+                String srcId = "svc:" + srcSvc;
+                ensurePlaceholderService(nodeMap, ns, srcSvc);
+                String dstId;
+                if ("AI_ASSET".equalsIgnoreCase(dstPlane)) {
+                    dstId = "ai:" + dstSvc;
+                    nodeMap.computeIfAbsent(dstId, k -> TopologyNode.builder()
+                            .id(dstId).label(dstSvc).plane("AI_ASSET").subType("MCP").namespaceId(ns)
+                            .health(String.valueOf(te.getOrDefault("health", "HEALTHY")))
+                            .meta(Map.of("source", "LIVE_TRACE")).build());
+                } else {
+                    dstId = "svc:" + dstSvc;
+                    ensurePlaceholderService(nodeMap, ns, dstSvc);
+                }
+                Map<String, Object> eMeta = new LinkedHashMap<>();
+                eMeta.put("protocol", te.getOrDefault("protocol", "HTTP"));
+                eMeta.put("calls", te.getOrDefault("callCount", 0L));
+                eMeta.put("errorRatePct", te.getOrDefault("errorRatePct", 0.0));
+                eMeta.put("p95LatencyMs", te.getOrDefault("p95LatencyMs", 0.0));
+                eMeta.put("health", te.getOrDefault("health", "HEALTHY"));
+                eMeta.put("source", "LIVE_TRACE");
+                edges.add(TopologyEdge.builder().source(srcId).target(dstId).relation("TRACE_CALLS").meta(eMeta).build());
+                observedTraceEdgeCount++;
+            }
+        }
+
         Map<String, Long> planeCounts = new LinkedHashMap<>();
         for (TopologyNode n : nodeMap.values()) {
             planeCounts.merge(n.getPlane(), 1L, Long::sum);
@@ -170,6 +223,7 @@ public class RegistryTopologyAndBlastRadiusService {
         out.put("planeCounts", planeCounts);
         out.put("nodeCount", nodeMap.size());
         out.put("edgeCount", edges.size());
+        out.put("observedTraceEdgeCount", observedTraceEdgeCount);
         return out;
     }
 
@@ -266,7 +320,7 @@ public class RegistryTopologyAndBlastRadiusService {
             recs.add("涉及 " + aiCnt + " 个 AI 智能体 / MCP 工具资产，请核实写操作审批护栏是否开启");
         }
         if (recs.isEmpty()) {
-            recs.add("影响面可控，执行变更后可通过「控制面时间机器」实时核查事件流并在异常时一键回滚");
+            recs.add("影响面可控，变更后可结合实时拓扑与审计日志核查上下游状态");
         }
 
         return BlastRadiusReport.builder()
@@ -283,6 +337,64 @@ public class RegistryTopologyAndBlastRadiusService {
                 .transitivelyImpacted(transitive)
                 .recommendations(recs)
                 .build();
+    }
+
+    /**
+     * 查询单个微服务的直接上游调用方、下游依赖节点及其实测调用链边（支撑统一上下文抽屉）。
+     */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> serviceNeighbors(String namespaceId, String serviceName) {
+        String ns = (namespaceId == null || namespaceId.isBlank()) ? "prod" : namespaceId.trim();
+        String svc = serviceName == null ? "" : serviceName.trim();
+        if (svc.isEmpty()) {
+            return Map.of("upstreamNodes", List.of(), "downstreamNodes", List.of(), "traceEdges", List.of());
+        }
+        String targetNodeId = "svc:" + svc;
+        Map<String, Object> graph = buildTopologyGraph(ns);
+        List<TopologyNode> nodes = (List<TopologyNode>) graph.get("nodes");
+        List<TopologyEdge> edges = (List<TopologyEdge>) graph.get("edges");
+        Map<String, TopologyNode> byId = new HashMap<>();
+        for (TopologyNode n : nodes) byId.put(n.getId(), n);
+
+        Map<String, TopologyNode> upstream = new LinkedHashMap<>();
+        Map<String, TopologyNode> downstream = new LinkedHashMap<>();
+        List<Map<String, Object>> traceList = new ArrayList<>();
+
+        for (TopologyEdge e : edges) {
+            if ("TRACE_CALLS".equals(e.getRelation())
+                    && (targetNodeId.equals(e.getSource()) || targetNodeId.equals(e.getTarget()))) {
+                Map<String, Object> te = new LinkedHashMap<>();
+                te.put("sourceService", stripPrefix(e.getSource()));
+                te.put("targetService", stripPrefix(e.getTarget()));
+                te.put("direction", targetNodeId.equals(e.getTarget()) ? "INBOUND" : "OUTBOUND");
+                if (e.getMeta() != null) te.putAll(e.getMeta());
+                traceList.add(te);
+            }
+            if ("CALLS".equals(e.getRelation()) || "TRACE_CALLS".equals(e.getRelation())) {
+                if (targetNodeId.equals(e.getTarget())) {
+                    TopologyNode srcNode = byId.get(e.getSource());
+                    if (srcNode != null && !targetNodeId.equals(srcNode.getId())) {
+                        upstream.putIfAbsent(srcNode.getId(), srcNode);
+                    }
+                } else if (targetNodeId.equals(e.getSource())) {
+                    TopologyNode dstNode = byId.get(e.getTarget());
+                    if (dstNode != null && !targetNodeId.equals(dstNode.getId())) {
+                        downstream.putIfAbsent(dstNode.getId(), dstNode);
+                    }
+                }
+            }
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("upstreamNodes", new ArrayList<>(upstream.values()));
+        out.put("downstreamNodes", new ArrayList<>(downstream.values()));
+        out.put("traceEdges", traceList);
+        return out;
+    }
+
+    private static String stripPrefix(String nodeId) {
+        if (nodeId == null) return "";
+        int idx = nodeId.indexOf(':');
+        return idx >= 0 ? nodeId.substring(idx + 1) : nodeId;
     }
 
     private void ensurePlaceholderService(Map<String, TopologyNode> nodeMap, String ns, String svcName) {
