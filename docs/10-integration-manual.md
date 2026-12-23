@@ -1,8 +1,8 @@
-# 星枢（XingShu）全栈详细接入手册（v2.1 / SDK 1.1.0）
+# 星枢（XingShu）全栈详细接入手册（v2.1 / SDK 1.1.1）
 
 本手册面向业务开发、架构师与 SRE，提供从 **Maven 中央仓库一键引入** 到 **生产级治理与多语言接入** 的端到端实战指南。
 
-> **Maven Central 正式状态**：`cn.duowanglian:xingshu-registry-spring-boot-starter:1.1.0` 已在 Maven 中央仓库与阿里云公共镜像双线正式发布（`PUBLISHED`），无需配置任何私有仓库即可直接拉取。
+> **Maven Central 正式状态**：`cn.duowanglian:xingshu-registry-spring-boot-starter:1.1.1` 已在 Maven 中央仓库与阿里云公共镜像双线正式发布（`PUBLISHED`），无需配置任何私有仓库即可直接拉取。
 
 ---
 
@@ -14,7 +14,7 @@
 <dependency>
     <groupId>cn.duowanglian</groupId>
     <artifactId>xingshu-registry-spring-boot-starter</artifactId>
-    <version>1.1.0</version>
+    <version>1.1.1</version>
 </dependency>
 ```
 
@@ -22,7 +22,7 @@
 
 ```kotlin
 dependencies {
-    implementation("cn.duowanglian:xingshu-registry-spring-boot-starter:1.1.0")
+    implementation("cn.duowanglian:xingshu-registry-spring-boot-starter:1.1.1")
 }
 ```
 
@@ -369,7 +369,7 @@ print(flag["data"]["value"])
 
 | Nacos 概念 / 配置 | 星枢（XingShu）对应项 |
 | --- | --- |
-| `spring-cloud-starter-alibaba-nacos-discovery` + `config` | `cn.duowanglian:xingshu-registry-spring-boot-starter:1.1.0` |
+| `spring-cloud-starter-alibaba-nacos-discovery` + `config` | `cn.duowanglian:xingshu-registry-spring-boot-starter:1.1.1` |
 | `spring.cloud.nacos.server-addr` | `dwl.registry.server-http-addr` + `grpc-host` / `grpc-port` |
 | `spring.cloud.nacos.discovery.namespace` | `dwl.registry.namespace-id` |
 | `spring.cloud.nacos.discovery.group` | `dwl.registry.group-name` |

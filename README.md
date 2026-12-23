@@ -6,7 +6,7 @@
 
 [![Maven Central](https://img.shields.io/maven-central/v/cn.duowanglian/xingshu-registry-spring-boot-starter?label=Maven%20Central&color=2b45c5)](https://central.sonatype.com/artifact/cn.duowanglian/xingshu-registry-spring-boot-starter)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/Release-v2.1.0-0f766e.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Release-v2.1.1-0f766e.svg)](CHANGELOG.md)
 [![Java](https://img.shields.io/badge/Java-21%2B%20%7C%20JDK%2025%20LTS-orange.svg)](https://adoptium.net/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1.3-brightgreen.svg)](https://spring.io/projects/spring-boot)
 [![gRPC](https://img.shields.io/badge/gRPC-HTTP%2F2%20Bidi%20Stream-244c5a.svg)](https://grpc.io/)
@@ -36,7 +36,7 @@
 
 ## 📦 1 分钟引入 SDK（Maven 中央仓库已正式上架）
 
-`cn.duowanglian:xingshu-registry-spring-boot-starter:1.1.0` 已正式发布至 **Maven Central** 与阿里云公共镜像，零私有仓库配置、直接引用：
+`cn.duowanglian:xingshu-registry-spring-boot-starter:1.1.1` 已正式发布至 **Maven Central** 与阿里云公共镜像，零私有仓库配置、直接引用：
 
 ### Maven
 
@@ -44,7 +44,7 @@
 <dependency>
     <groupId>cn.duowanglian</groupId>
     <artifactId>xingshu-registry-spring-boot-starter</artifactId>
-    <version>1.1.0</version>
+    <version>1.1.1</version>
 </dependency>
 ```
 
@@ -52,7 +52,7 @@
 
 ```kotlin
 dependencies {
-    implementation("cn.duowanglian:xingshu-registry-spring-boot-starter:1.1.0")
+    implementation("cn.duowanglian:xingshu-registry-spring-boot-starter:1.1.1")
 }
 ```
 
@@ -139,7 +139,7 @@ cd console && npm ci && npm run build
 
 ```text
 xingshu-registry/
-├── pom.xml                       # Maven 父工程 (cn.duowanglian:xingshu-registry-parent:2.1.0)
+├── pom.xml                       # Maven 父工程 (cn.duowanglian:xingshu-registry-parent:2.1.1)
 ├── server/                       # 控制面服务端 (HTTP :9008 / gRPC :9009)
 ├── starter/                      # 客户端 Starter SDK (含独立 pom-central.xml)
 ├── console/                      # Vue 3.5 + Vite 8 + CodeMirror 6 控制台

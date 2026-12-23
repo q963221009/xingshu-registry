@@ -2,6 +2,28 @@
 
 All notable changes to **XingShu Registry (星枢)** will be documented in this file.
 
+## [2.1.1] - 2026-12-24
+
+### Added & Changed
+- **Maven Central SDK `1.1.1` Release**:
+  - Published `cn.duowanglian:xingshu-registry-spring-boot-starter:1.1.1` to Maven Central (Deployment ID: `22e10820-b553-482d-b008-b426f2e84069`) including all 10 deep-audit stability, security, and correctness fixes below.
+  - Updated Maven parent coordinates to `cn.duowanglian:xingshu-registry-parent:2.1.1`.
+
+### Fixed (10 Full-Stack Audit Fixes)
+- **Server (`server/`)**:
+  - `RegistryConfigStore`: Re-seal encrypted config on delete into history, remove orphan gray rows on delete, shallow-copy L1 cache items, invalidate L1 on gray publish/stop, switch to atomic `ON CONFLICT DO UPDATE`, and bound in-memory history (`CopyOnWriteArrayList`, cap 200).
+  - `RegistryAuthWebFilter`: Constant-time token comparison via `MessageDigest.isEqual` and safe JSON fallback escaping.
+  - `RegistryInstanceStore`: Clean stale `sessionIndex` references/empty sets and use immutable replacement in `updateGovernance`.
+- **Starter SDK (`starter/`)**:
+  - `DwlConfigPropertySourceParser`: Removed bare `"content"` key collision for `html`/`text` configs (kept `dwl.registry.raw.<dataId>`) and indexed TOML `[[array-of-tables]]`.
+  - `DwlTrafficGovernanceEngine`: Precompiled `CompiledRouteRule` sorted by `priority` and added `hasRouteRules()`.
+  - `DwlLaneServletFilter`: Invokes `governanceEngine` when no explicit lane header is present.
+  - `DwlTraceEdgeReporter`: Bounded trace edge aggregation (`MAX_BUCKETS = 2048`).
+  - `DwlRegistryHttpClient`: Log `WARN` and stop retrying on HTTP `401`/`403`.
+- **Console & Docs (`console/`, `docs/`)**:
+  - `OverviewTab.vue`: Protect `dev` namespace from accidental deletion, clamp `nsBarWidths` sum to ≤100%, and bind dialog to reactive `selectedNodeId` computed state.
+  - Synced live protocol headers and gRPC method names (`X-Registry-Token`, `x-registry-token`, `/dwl.registry.v1.RegistryStreamService/Connect`, `X-Xingshu-Caller`) across `SdkGuideDrawer.vue` and docs.
+
 ## [2.1.0] - 2026-12-24
 
 ### Added

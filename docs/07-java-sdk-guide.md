@@ -4,7 +4,7 @@
 
 ## 1. 直接从 Maven 中央仓库引入（已正式发布）
 
-`cn.duowanglian:xingshu-registry-spring-boot-starter:1.1.0` 已发布至 **Maven Central**（`repo1.maven.org`）与阿里云公共镜像（`maven.aliyun.com`），无需额外配置仓库：
+`cn.duowanglian:xingshu-registry-spring-boot-starter:1.1.1` 已发布至 **Maven Central**（`repo1.maven.org`）与阿里云公共镜像（`maven.aliyun.com`），无需额外配置仓库：
 
 ### Maven
 
@@ -12,7 +12,7 @@
 <dependency>
     <groupId>cn.duowanglian</groupId>
     <artifactId>xingshu-registry-spring-boot-starter</artifactId>
-    <version>1.1.0</version>
+    <version>1.1.1</version>
 </dependency>
 ```
 
@@ -20,7 +20,7 @@
 
 ```kotlin
 dependencies {
-    implementation("cn.duowanglian:xingshu-registry-spring-boot-starter:1.1.0")
+    implementation("cn.duowanglian:xingshu-registry-spring-boot-starter:1.1.1")
 }
 ```
 

@@ -152,7 +152,7 @@
             <span class="rs-num mono">1</span>
             <div>
               <strong>直接从 Maven 中央仓库引入（已正式发布）</strong>
-              <p><code>cn.duowanglian:xingshu-registry-spring-boot-starter:1.1.0</code> 已上架 Maven Central 与阿里云公共镜像，业务项目可直接引用，无需额外仓库配置。</p>
+              <p><code>cn.duowanglian:xingshu-registry-spring-boot-starter:1.1.1</code> 已上架 Maven Central 与阿里云公共镜像，业务项目可直接引用，无需额外仓库配置。</p>
             </div>
           </div>
           <div class="rs-item">
@@ -233,11 +233,11 @@ const parsedGrpc = computed(() => {
 const mavenSnippet = computed(() => `<dependency>
     <groupId>cn.duowanglian</groupId>
     <artifactId>xingshu-registry-spring-boot-starter</artifactId>
-    <version>1.1.0</version>
+    <version>1.1.1</version>
 </dependency>`)
 
 const gradleSnippet = computed(
-  () => `implementation("cn.duowanglian:xingshu-registry-spring-boot-starter:1.1.0")`
+  () => `implementation("cn.duowanglian:xingshu-registry-spring-boot-starter:1.1.1")`
 )
 
 const ymlSnippet = computed(() => `spring:
@@ -327,7 +327,7 @@ mvn -f dwl-admin-server/dwl-registry-starter/pom-central.xml clean deploy
 
 # 使用个人 GitHub 命名空间发布
 mvn -f dwl-admin-server/dwl-registry-starter/pom-central.xml clean deploy \\
-  -Dcentral.groupId=io.github.<your-github-id> -Dcentral.version=1.1.0`
+  -Dcentral.groupId=io.github.<your-github-id> -Dcentral.version=1.1.1`
 
 async function copyCode(text: string) {
   try {
